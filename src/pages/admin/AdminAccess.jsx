@@ -3,6 +3,7 @@ import { UserCheck, UserX, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useThemeLang } from '../../context/ThemeLangContext';
 import { store } from '../../lib/store';
+import { updateUserAndSync } from '../../lib/firestoreUsers';
 import { getTeamName, calculateAge } from '../../lib/constants';
 import { Avatar } from '../../components/Avatar';
 
@@ -11,24 +12,25 @@ export function AdminAccess() {
   const { lang } = useThemeLang();
   const pending = (db.users || []).filter((u) => u.status === 'pending');
 
-  const setStatus = (user, status) => {
-    store.update((s) => ({
-      ...s,
-      users: s.users.map((u) => (u.id === user.id ? { ...u, status } : u))
-    }));
-    store.addNotification({
-      recipientId: user.id,
-      type: 'access',
-      title: status === 'approved' ? '🎉 تمت الموافقة على انضمامك!' : 'تحديث حالة الطلب',
-      body: status === 'approved' ? 'أهلاً بك داخل IMPACT! تقدر تدخل الآن.' : 'تم رفض طلب الانضمام، تواصل مع الإدارة.',
-      link: '/'
-    });
-    toast(
-      status === 'approved'
-        ? (lang === 'ar' ? `تمت الموافقة على ${user.name}` : `Approved ${user.name}`)
-        : (lang === 'ar' ? `تم رفض ${user.name}` : `Rejected ${user.name}`),
-      status === 'approved' ? 'success' : 'info'
-    );
+  const setStatus = async (user, status) => {
+    try {
+      await updateUserAndSync(user, { status });
+      store.addNotification({
+        recipientId: user.id,
+        type: 'access',
+        title: status === 'approved' ? '🎉 تمت الموافقة على انضمامك!' : 'تحديث حالة الطلب',
+        body: status === 'approved' ? 'أهلاً بك داخل IMPACT! تقدر تدخل الآن.' : 'تم رفض طلب الانضمام، تواصل مع قائد مجموعتك.',
+        link: '/'
+      });
+      toast(
+        status === 'approved'
+          ? (lang === 'ar' ? `تمت الموافقة على ${user.name} وحفظها في Firebase ✓` : `Approved ${user.name}`)
+          : (lang === 'ar' ? `تم رفض ${user.name}` : `Rejected ${user.name}`),
+        status === 'approved' ? 'success' : 'info'
+      );
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر حفظ القرار: ${err?.message || ''}` : 'Save failed', 'error');
+    }
   };
 
   return (

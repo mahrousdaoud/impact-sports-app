@@ -3,6 +3,7 @@ import { X, Award, ShieldBan, StickyNote, Send, Phone, MessageCircle, ShieldChec
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { store } from '../lib/store';
+import { updateUserAndSync } from '../lib/firestoreUsers';
 import { TEAMS, ADMIN_ROLE_DEFS, getTeamName, calculateAge } from '../lib/constants';
 import { Avatar } from './Avatar';
 import { CertificateModal } from './CertificateModal';
@@ -39,40 +40,40 @@ export function StudentDetailModal({ member, onClose }) {
     toast(lang === 'ar' ? 'تم حفظ ملاحظة الافتقاد السرية' : 'Private note saved', 'success');
   };
 
-  const toggleBlock = () => {
-    store.update((s) => ({
-      ...s,
-      users: s.users.map((u) => (u.id === fresh.id ? { ...u, isBlocked: !u.isBlocked } : u))
-    }));
-    toast(fresh.isBlocked ? (lang === 'ar' ? 'تم فك البلوك' : 'Unblocked') : (lang === 'ar' ? 'تم عمل بلوك للعضو' : 'Blocked'), 'info');
+  const toggleBlock = async () => {
+    try {
+      await updateUserAndSync(fresh, { isBlocked: !fresh.isBlocked });
+      toast(fresh.isBlocked ? (lang === 'ar' ? 'تم فك البلوك' : 'Unblocked') : (lang === 'ar' ? 'تم عمل بلوك للعضو' : 'Blocked'), 'info');
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر الحفظ: ${err?.message || ''}` : 'Save failed', 'error');
+    }
   };
 
-  const toggleBoolRole = (key) => {
-    store.update((s) => ({
-      ...s,
-      users: s.users.map((u) => {
-        if (u.id !== fresh.id) return u;
-        if (key === 'isAdmin') return { ...u, isAdmin: !u.isAdmin };
-        const roles = { ...(u.adminRoles || {}) };
-        roles[key] = !roles[key];
-        return { ...u, adminRoles: roles };
-      })
-    }));
+  const toggleBoolRole = async (key) => {
+    try {
+      const patch =
+        key === 'isAdmin'
+          ? { isAdmin: !fresh.isAdmin }
+          : { adminRoles: { ...(fresh.adminRoles || {}), [key]: !fresh.adminRoles?.[key] } };
+      await updateUserAndSync(fresh, patch);
+      toast(lang === 'ar' ? 'تم حفظ الصلاحية في Firebase ✓' : 'Role saved ✓', 'success');
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر الحفظ: ${err?.message || ''}` : 'Save failed', 'error');
+    }
   };
 
-  const toggleTeamRole = (key, teamId) => {
-    store.update((s) => ({
-      ...s,
-      users: s.users.map((u) => {
-        if (u.id !== fresh.id) return u;
-        const roles = { ...(u.adminRoles || {}) };
-        const set = new Set(roles[key] || []);
-        if (set.has(teamId)) set.delete(teamId);
-        else set.add(teamId);
-        roles[key] = Array.from(set);
-        return { ...u, adminRoles: roles };
-      })
-    }));
+  const toggleTeamRole = async (key, teamId) => {
+    try {
+      const roles = { ...(fresh.adminRoles || {}) };
+      const set = new Set(roles[key] || []);
+      if (set.has(teamId)) set.delete(teamId);
+      else set.add(teamId);
+      roles[key] = Array.from(set);
+      await updateUserAndSync(fresh, { adminRoles: roles });
+      toast(lang === 'ar' ? 'تم تحديث صلاحية الفريق في Firebase ✓' : 'Team role updated ✓', 'success');
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر الحفظ: ${err?.message || ''}` : 'Save failed', 'error');
+    }
   };
 
   const waNum = (fresh.whatsapp || fresh.phone || '').replace(/[^0-9]/g, '');
