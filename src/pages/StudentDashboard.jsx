@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Award, CalendarCheck, CheckCircle2, XCircle, Cake, Send,
-  UserCog, Camera, Copy, FileWarning, Sparkles, Lock, X
+  UserCog, Camera, Copy, FileWarning, Sparkles, Lock, X, Crown, UserCheck
 } from 'lucide-react';
 import { DailyVerseCard } from '../components/DailyVerseCard';
 import { QrCodeBox } from '../components/QrCodeBox';
@@ -18,8 +19,9 @@ import {
 import { compressImageSafe, copyTextSafe } from '../lib/media';
 
 export function StudentDashboard() {
-  const { db, currentUser, publicBirthdays, publicMembers, toast } = useAuth();
+  const { db, currentUser, perms, publicBirthdays, publicMembers, toast } = useAuth();
   const { lang } = useThemeLang();
+  const navigate = useNavigate();
   const currentYear = String(new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -166,6 +168,48 @@ export function StudentDashboard() {
   return (
     <div className="stack">
       <DailyVerseCard />
+
+      {perms.isSuperAdmin && (
+        <div
+          className="card"
+          style={{
+            background: 'linear-gradient(135deg, rgba(249,115,22,0.14), rgba(91,33,182,0.12))',
+            border: '1.5px solid var(--brand-orange)'
+          }}
+        >
+          <div className="row-between" style={{ gap: 12 }}>
+            <div>
+              <div className="fw-bold row" style={{ gap: 6 }}>
+                <Crown size={19} color="var(--brand-orange)" />
+                {lang === 'ar' ? 'تحكم السوبر أدمن السريع' : 'Super Admin Quick Control'}
+              </div>
+              <div className="text-xs muted">
+                {lang === 'ar'
+                  ? 'عيّن أدمن عام أو أدمن لكل مجموعة (توتا / مشمش / الرجاله) أو اقبل الأعضاء الجدد'
+                  : 'Assign general/group admins or approve new members'}
+              </div>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-orange btn-sm"
+                onClick={() => navigate('/admin?tab=roles')}
+              >
+                <Crown size={15} />
+                {lang === 'ar' ? 'الأدمنز والصلاحيات' : 'Admins & Roles'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => navigate('/admin?tab=access')}
+              >
+                <UserCheck size={15} />
+                {lang === 'ar' ? 'بوابة الدخول' : 'Join Requests'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isMyBirthdayToday && (
         <div className="card" style={{ background: 'linear-gradient(135deg,#F97316,#EC4899)', color: '#fff', border: 'none' }}>

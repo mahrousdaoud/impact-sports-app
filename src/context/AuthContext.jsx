@@ -182,7 +182,13 @@ export function AuthProvider({ children }) {
         const realUsers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         store.update((s) => ({ ...s, users: realUsers }));
       },
-      () => {}
+      (err) => {
+        console.error('Firestore users sync error:', err);
+        toast(
+          'تعذر تحميل قائمة الأعضاء من Firebase — تأكد أن isSuperAdmin من نوع Boolean (true) وليس نصاً، وأن firestore.rules منشورة.',
+          'error'
+        );
+      }
     );
     return () => unsub();
   }, [firebaseProfile?.id, firebaseProfile?.isSuperAdmin, firebaseProfile?.isAdmin, firebaseProfile?.status, firebaseProfile?.isBlocked]);

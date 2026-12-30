@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Home, BookOpen, HeartHandshake, MessageSquare, Calendar, Trophy,
-  Dumbbell, Camera, Brain, Music, FileText, Star, ShieldCheck,
+  Dumbbell, Camera, Brain, Music, FileText, Star, ShieldCheck, Crown, UserCheck,
   Menu, X, Search, Moon, Sun, Globe, LogOut
 } from 'lucide-react';
 import { LOGO_URL, APP_NAME, getTeamName } from '../lib/constants';
@@ -93,18 +93,38 @@ export function Layout() {
 
           {perms.hasAnyAdminAccess && (
             <>
-              <div className="nav-section-label">{lang === 'ar' ? 'الإدارة' : 'Administration'}</div>
+              <div className="nav-section-label">{lang === 'ar' ? 'الإدارة والتحكم' : 'Administration'}</div>
               <NavLink
                 to="/admin"
                 onClick={closeSidebar}
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                className={() => `nav-link ${location.pathname === '/admin' && !location.search.includes('tab=roles') && !location.search.includes('tab=access') ? 'active' : ''}`}
               >
                 <ShieldCheck size={18} />
                 <span style={{ flex: 1 }}>{t('admin')}</span>
-                {perms.isGeneralAdmin && pendingAccessCount > 0 && (
-                  <span className="badge badge-danger">{pendingAccessCount}</span>
-                )}
               </NavLink>
+              {perms.isGeneralAdmin && (
+                <NavLink
+                  to="/admin?tab=access"
+                  onClick={closeSidebar}
+                  className={() => `nav-link ${location.pathname === '/admin' && location.search.includes('tab=access') ? 'active' : ''}`}
+                >
+                  <UserCheck size={18} />
+                  <span style={{ flex: 1 }}>{lang === 'ar' ? 'بوابة الدخول' : 'Join Requests'}</span>
+                  {pendingAccessCount > 0 && (
+                    <span className="badge badge-danger">{pendingAccessCount}</span>
+                  )}
+                </NavLink>
+              )}
+              {perms.isSuperAdmin && (
+                <NavLink
+                  to="/admin?tab=roles"
+                  onClick={closeSidebar}
+                  className={() => `nav-link ${location.pathname === '/admin' && location.search.includes('tab=roles') ? 'active' : ''}`}
+                >
+                  <Crown size={18} color="#F97316" />
+                  <span style={{ flex: 1 }}>{lang === 'ar' ? 'الأدمنز والصلاحيات' : 'Admins & Roles'}</span>
+                </NavLink>
+              )}
             </>
           )}
         </nav>

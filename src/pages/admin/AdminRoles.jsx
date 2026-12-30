@@ -236,13 +236,17 @@ export function AdminRoles() {
                           })}
                         </div>
                       ) : (
-                        <input
-                          type="checkbox"
+                        <button
+                          type="button"
                           disabled={isSaving}
-                          checked={r.key === 'isAdmin' ? !!u.isAdmin : !!u.adminRoles?.[r.key]}
-                          onChange={() => toggleBoolRole(u, r.key)}
-                          style={{ width: 18, height: 18, cursor: 'pointer' }}
-                        />
+                          onClick={() => toggleBoolRole(u, r.key)}
+                          className={`chip ${(r.key === 'isAdmin' ? !!u.isAdmin : !!u.adminRoles?.[r.key]) ? 'active' : ''}`}
+                          style={{ padding: '4px 12px', fontSize: '0.78rem' }}
+                        >
+                          {(r.key === 'isAdmin' ? !!u.isAdmin : !!u.adminRoles?.[r.key])
+                            ? (lang === 'ar' ? 'مفعّل ✓' : 'ON ✓')
+                            : (lang === 'ar' ? 'إعطاء صلاحية' : 'Grant')}
+                        </button>
                       )}
                     </div>
                   ))}
