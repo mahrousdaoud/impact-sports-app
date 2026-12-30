@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LogIn, UserPlus, Moon, Sun, Globe, Sparkles } from 'lucide-react';
-import { LOGO_URL, APP_NAME, APP_PHONE } from '../lib/constants';
+import { LOGO_URL, APP_NAME } from '../lib/constants';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { isFirebaseConfigured } from '../firebase';
@@ -18,7 +18,7 @@ function GoogleIcon() {
 }
 
 export function Login() {
-  const { login, loginWithGoogle, quickDemoLogin, toast } = useAuth();
+  const { login, loginWithGoogle, toast } = useAuth();
   const { lang, toggleLang, theme, toggleTheme, t } = useThemeLang();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
@@ -73,11 +73,6 @@ export function Login() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleDemo = (uid) => {
-    quickDemoLogin(uid);
-    navigate('/');
   };
 
   return (
@@ -182,29 +177,6 @@ export function Login() {
           <UserPlus size={17} />
           {t('register')}
         </Link>
-
-        {!isFirebaseConfigured && (
-          <div style={{ marginTop: 18, padding: 12, borderRadius: 14, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
-            <div className="text-xs fw-bold muted" style={{ marginBottom: 8 }}>
-              {lang === 'ar' ? 'دخول سريع لتجربة كل الصلاحيات:' : 'Quick Demo Login:'}
-            </div>
-            <div className="row" style={{ gap: 6 }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => handleDemo('u-super')}>
-                {lang === 'ar' ? 'سوبر أدمن' : 'Super Admin'}
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDemo('u-tota-admin')}>
-                {lang === 'ar' ? 'أدمن توتا' : 'Tota Admin'}
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDemo('u-mem-1')}>
-                {lang === 'ar' ? 'عضو (الرجاله)' : 'Member'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="text-xs soft" style={{ textAlign: 'center', marginTop: 14 }}>
-          {lang === 'ar' ? `للتواصل والحجز: ${APP_PHONE}` : `Contact: ${APP_PHONE}`}
-        </div>
       </div>
     </div>
   );

@@ -57,10 +57,11 @@ export function AdminBackupSummary() {
                 </button>
                 <button
                   className="btn btn-outline btn-sm"
+                  title={lang === 'ar' ? 'مسح الكاش المحلي' : 'Clear local cache'}
                   onClick={() => {
-                    if (window.confirm(lang === 'ar' ? 'إعادة ضبط البيانات التجريبية؟' : 'Reset demo data?')) {
+                    if (window.confirm(lang === 'ar' ? 'هل تريد مسح جميع البيانات المحلية وتصفير الكاش؟' : 'Clear all local cached data?')) {
                       store.resetDemoData();
-                      toast(lang === 'ar' ? 'تمت إعادة الضبط' : 'Reset done', 'info');
+                      toast(lang === 'ar' ? 'تم التصفير بنجاح' : 'Cleared', 'info');
                     }
                   }}
                 >

@@ -8,7 +8,7 @@ import {
   createUserWithEmailAndPassword,
   signOut as fbSignOut
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { store } from '../lib/store';
 import {
   auth,
@@ -167,6 +167,25 @@ export function AuthProvider({ children }) {
     });
     return () => unsub();
   }, []);
+
+  // Live Firestore sync for real registered users (admins only per firestore.rules)
+  useEffect(() => {
+    if (!isFirebaseConfigured || !firestoreDb || !firebaseProfile) return undefined;
+    const isAdmin =
+      firebaseProfile.isSuperAdmin ||
+      (firebaseProfile.status === 'approved' && !firebaseProfile.isBlocked && firebaseProfile.isAdmin);
+    if (!isAdmin) return undefined;
+
+    const unsub = onSnapshot(
+      collection(firestoreDb, 'users'),
+      (snap) => {
+        const realUsers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        store.update((s) => ({ ...s, users: realUsers }));
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [firebaseProfile?.id, firebaseProfile?.isSuperAdmin, firebaseProfile?.isAdmin, firebaseProfile?.status, firebaseProfile?.isBlocked]);
 
   const currentUser = useMemo(() => {
     if (isFirebaseConfigured) {

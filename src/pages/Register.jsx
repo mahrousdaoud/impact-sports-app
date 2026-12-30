@@ -152,9 +152,13 @@ export function Register({ googleMode = false }) {
             <div className="field">
               <label>{lang === 'ar' ? 'المدرسة / الفرع' : 'School / Branch'}</label>
               <select className="select" value={form.school} onChange={(e) => setForm((p) => ({ ...p, school: e.target.value }))}>
-                {(db.schools || []).map((s) => (
-                  <option key={s.id} value={s.name}>{s.name}</option>
-                ))}
+                {(db.schools || []).length > 0 ? (
+                  (db.schools || []).map((s) => (
+                    <option key={s.id} value={s.name}>{s.name}</option>
+                  ))
+                ) : (
+                  <option value="مدرسة IMPACT الرئيسية">مدرسة IMPACT الرئيسية</option>
+                )}
               </select>
             </div>
             <div className="field">

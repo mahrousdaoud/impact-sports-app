@@ -1,7 +1,6 @@
 export const APP_NAME = 'IMPACT';
 export const APP_SUBTITLE_AR = 'مدرسة الشباب الرياضية — الخدمة بالرياضة بمصر';
 export const APP_SUBTITLE_EN = 'Youth Sports School — Egypt Sports Coalition';
-export const APP_PHONE = '01011362528';
 export const APP_START_DATE = '2026-09-05';
 export const LOGO_URL = '/impact-logo.jpg';
 export const ICON_192 = '/icons/icon-192.png';
