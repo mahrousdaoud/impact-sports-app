@@ -1,14 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Users, Download, ShieldBan, Eye } from 'lucide-react';
+import { Users, Download, ShieldBan, Eye, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useThemeLang } from '../../context/ThemeLangContext';
 import { store } from '../../lib/store';
+import { deleteUserAndSync } from '../../lib/firestoreUsers';
 import { TEAMS, getTeamName, calculateAge } from '../../lib/constants';
 import { Avatar } from '../../components/Avatar';
 import { StudentDetailModal } from '../../components/StudentDetailModal';
 
 export function AdminStudents({ initialQuery = '' }) {
-  const { db, perms, toast } = useAuth();
+  const { db, currentUser, perms, toast } = useAuth();
   const { lang } = useThemeLang();
   const [query, setQuery] = useState(initialQuery);
   const [teamFilter, setTeamFilter] = useState('all');
@@ -118,9 +119,28 @@ export function AdminStudents({ initialQuery = '' }) {
                     )}
                   </td>
                   <td>
-                    <button className="btn btn-secondary btn-sm" onClick={() => setSelected(u)}>
-                      <Eye size={14} /> {lang === 'ar' ? 'التفاصيل' : 'View'}
-                    </button>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => setSelected(u)}>
+                        <Eye size={14} /> {lang === 'ar' ? 'تعديل / تفاصيل' : 'Edit / View'}
+                      </button>
+                      {perms.isSuperAdmin && u.id !== currentUser.id && (
+                        <button
+                          className="btn btn-danger btn-sm"
+                          title={lang === 'ar' ? 'حذف نهائي' : 'Delete'}
+                          onClick={async () => {
+                            if (!window.confirm(lang === 'ar' ? `حذف العضو "${u.name}" نهائياً؟` : `Delete "${u.name}"?`)) return;
+                            try {
+                              await deleteUserAndSync(u.id);
+                              toast(lang === 'ar' ? `تم حذف ${u.name}` : 'Deleted', 'info');
+                            } catch (err) {
+                              toast(lang === 'ar' ? `تعذر الحذف: ${err?.message || ''}` : 'Delete failed', 'error');
+                            }
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

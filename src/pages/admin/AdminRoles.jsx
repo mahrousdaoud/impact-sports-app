@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ShieldCheck, Crown, Search } from 'lucide-react';
+import { ShieldCheck, Crown, Search, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useThemeLang } from '../../context/ThemeLangContext';
 import { ADMIN_ROLE_DEFS, TEAMS, getTeamName } from '../../lib/constants';
-import { updateUserAndSync } from '../../lib/firestoreUsers';
+import { deleteUserAndSync, updateUserAndSync } from '../../lib/firestoreUsers';
 import { Avatar } from '../../components/Avatar';
 
 export function AdminRoles() {
@@ -155,6 +155,25 @@ export function AdminRoles() {
                     </div>
                   </div>
                   <div className="row" style={{ gap: 8 }}>
+                    <select
+                      className="select"
+                      disabled={isSaving}
+                      style={{ width: 'auto', padding: '5px 9px', fontSize: '0.8rem' }}
+                      value={u.team}
+                      onChange={async (e) => {
+                        setSavingId(u.id);
+                        try {
+                          await updateUserAndSync(u, { team: e.target.value });
+                          toast(lang === 'ar' ? `تم نقل ${u.name} إلى ${getTeamName(e.target.value, 'ar')} ✓` : 'Team updated ✓', 'success');
+                        } finally {
+                          setSavingId(null);
+                        }
+                      }}
+                    >
+                      {TEAMS.map((t) => (
+                        <option key={t.id} value={t.id}>{t.emoji} {lang === 'ar' ? t.nameAr : t.nameEn}</option>
+                      ))}
+                    </select>
                     <span className="badge badge-info">{roleCount} {lang === 'ar' ? 'صلاحية' : 'roles'}</span>
                     <button
                       type="button"
@@ -165,6 +184,28 @@ export function AdminRoles() {
                       <Crown size={13} />
                       {u.isSuperAdmin ? (lang === 'ar' ? 'سوبر أدمن ✓' : 'Super Admin ✓') : (lang === 'ar' ? 'ترقية سوبر أدمن' : 'Make Super')}
                     </button>
+                    {u.id !== currentUser.id && (
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        className="btn btn-danger btn-sm"
+                        title={lang === 'ar' ? 'حذف العضو نهائياً' : 'Delete user'}
+                        onClick={async () => {
+                          if (!window.confirm(lang === 'ar' ? `حذف العضو "${u.name}" نهائياً من Firebase؟` : `Delete "${u.name}"?`)) return;
+                          setSavingId(u.id);
+                          try {
+                            await deleteUserAndSync(u.id);
+                            toast(lang === 'ar' ? `تم حذف ${u.name}` : 'Deleted', 'info');
+                          } catch (err) {
+                            toast(lang === 'ar' ? `تعذر الحذف: ${err?.message || ''}` : 'Delete failed', 'error');
+                          } finally {
+                            setSavingId(null);
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
 

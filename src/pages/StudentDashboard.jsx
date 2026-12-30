@@ -10,9 +10,10 @@ import { Avatar } from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { store } from '../lib/store';
+import { updateUserAndSync } from '../lib/firestoreUsers';
 import {
   ATTENDANCE_POINTS, getDynamicYears, MONTHS_AR, MONTHS_EN,
-  getTeamById, getTeamName, LOGO_URL, calculateAge
+  TEAMS, getTeamById, getTeamName, LOGO_URL, calculateAge
 } from '../lib/constants';
 import { compressImageSafe, copyTextSafe } from '../lib/media';
 
@@ -29,11 +30,13 @@ export function StudentDashboard() {
 
   const [profileForm, setProfileForm] = useState({
     name: currentUser?.name || '',
+    team: currentUser?.team || 'tota',
     phone: currentUser?.phone || '',
     whatsapp: currentUser?.whatsapp || '',
     sameAsPhone: currentUser?.sameAsPhone ?? true,
     area: currentUser?.area || '',
     dob: currentUser?.dob || '',
+    gender: currentUser?.gender || 'male',
     photo: currentUser?.photo || ''
   });
 
@@ -100,27 +103,25 @@ export function StudentDashboard() {
     toast(ok ? (lang === 'ar' ? 'تم نسخ الكود القصير!' : 'Short code copied!') : currentUser.shortCode, 'success');
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    store.update((s) => ({
-      ...s,
-      users: s.users.map((u) =>
-        u.id === currentUser.id
-          ? {
-              ...u,
-              name: profileForm.name.trim(),
-              phone: profileForm.phone.trim(),
-              whatsapp: profileForm.sameAsPhone ? profileForm.phone.trim() : profileForm.whatsapp.trim(),
-              sameAsPhone: profileForm.sameAsPhone,
-              area: profileForm.area.trim(),
-              dob: profileForm.dob,
-              photo: profileForm.photo
-            }
-          : u
-      )
-    }));
-    toast(lang === 'ar' ? 'تم تحديث بياناتك بنجاح' : 'Profile updated!', 'success');
-    setShowEditProfile(false);
+    try {
+      await updateUserAndSync(currentUser, {
+        name: profileForm.name.trim(),
+        team: profileForm.team,
+        phone: profileForm.phone.trim(),
+        whatsapp: profileForm.sameAsPhone ? profileForm.phone.trim() : profileForm.whatsapp.trim(),
+        sameAsPhone: profileForm.sameAsPhone,
+        area: profileForm.area.trim(),
+        dob: profileForm.dob,
+        gender: profileForm.gender,
+        photo: profileForm.photo
+      });
+      toast(lang === 'ar' ? 'تم تحديث بياناتك ومجموعتك وحفظها في Firebase ✓' : 'Profile updated!', 'success');
+      setShowEditProfile(false);
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر حفظ التعديلات: ${err?.message || ''}` : 'Save failed', 'error');
+    }
   };
 
   const handleProfilePhoto = async (e) => {
@@ -246,11 +247,13 @@ export function StudentDashboard() {
               onClick={() => {
                 setProfileForm({
                   name: currentUser.name,
+                  team: currentUser.team || 'tota',
                   phone: currentUser.phone,
                   whatsapp: currentUser.whatsapp,
                   sameAsPhone: currentUser.sameAsPhone ?? true,
                   area: currentUser.area,
                   dob: currentUser.dob,
+                  gender: currentUser.gender || 'male',
                   photo: currentUser.photo || ''
                 });
                 setShowEditProfile(true);
@@ -553,6 +556,14 @@ export function StudentDashboard() {
                   <input className="input" required value={profileForm.name} onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))} />
                 </div>
                 <div className="field">
+                  <label>{lang === 'ar' ? 'المجموعة' : 'Group'}</label>
+                  <select className="select" value={profileForm.team} onChange={(e) => setProfileForm((p) => ({ ...p, team: e.target.value }))}>
+                    {TEAMS.map((t) => (
+                      <option key={t.id} value={t.id}>{t.emoji} {lang === 'ar' ? t.nameAr : t.nameEn}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
                   <label>{lang === 'ar' ? 'المنطقة' : 'Area'}</label>
                   <input className="input" value={profileForm.area} onChange={(e) => setProfileForm((p) => ({ ...p, area: e.target.value }))} />
                 </div>
@@ -561,10 +572,22 @@ export function StudentDashboard() {
                   <input className="input" value={profileForm.phone} onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))} />
                 </div>
                 <div className="field">
+                  <label>{lang === 'ar' ? 'رقم الواتساب' : 'WhatsApp'}</label>
+                  <input className="input" value={profileForm.sameAsPhone ? profileForm.phone : profileForm.whatsapp} disabled={profileForm.sameAsPhone} onChange={(e) => setProfileForm((p) => ({ ...p, whatsapp: e.target.value }))} />
+                </div>
+                <div className="field">
                   <label>{lang === 'ar' ? 'تاريخ الميلاد' : 'DOB'} {profileForm.dob ? `(${calculateAge(profileForm.dob)})` : ''}</label>
                   <input type="date" className="input" value={profileForm.dob} onChange={(e) => setProfileForm((p) => ({ ...p, dob: e.target.value }))} />
                 </div>
               </div>
+              <label className="row text-xs" style={{ gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={profileForm.sameAsPhone}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, sameAsPhone: e.target.checked, whatsapp: e.target.checked ? p.phone : p.whatsapp }))}
+                />
+                {lang === 'ar' ? 'رقم الواتساب نفس رقم التليفون' : 'WhatsApp same as phone'}
+              </label>
               <button type="submit" className="btn btn-primary">
                 {lang === 'ar' ? 'حفظ التعديلات' : 'Save Changes'}
               </button>

@@ -1,4 +1,4 @@
-import { doc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db as firestoreDb, isFirebaseConfigured } from '../firebase';
 import { store } from './store';
 
@@ -46,4 +46,25 @@ export async function updateUserAndSync(user, patch) {
     }
   }
   return updated;
+}
+
+export async function deleteUserAndSync(userId) {
+  // Remove from local reactive store immediately
+  store.update((s) => ({
+    ...s,
+    users: (s.users || []).filter((u) => u.id !== userId),
+    attendance: (s.attendance || []).filter((a) => a.userId !== userId),
+    rsvps: (s.rsvps || []).filter((r) => r.userId !== userId),
+    excuses: (s.excuses || []).filter((e) => e.userId !== userId),
+    khalwaLogs: (s.khalwaLogs || []).filter((k) => k.userId !== userId),
+    followUpNotes: (s.followUpNotes || []).filter((n) => n.userId !== userId),
+    notifications: (s.notifications || []).filter((n) => n.recipientId !== userId)
+  }));
+
+  // Delete from Firebase Firestore when connected
+  if (isFirebaseConfigured && firestoreDb) {
+    await deleteDoc(doc(firestoreDb, 'users', userId));
+    await deleteDoc(doc(firestoreDb, 'publicMembers', userId)).catch(() => {});
+    await deleteDoc(doc(firestoreDb, 'publicBirthdays', userId)).catch(() => {});
+  }
 }
