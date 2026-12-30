@@ -260,6 +260,18 @@ export function AuthProvider({ children }) {
       )
     );
 
+    // 4. Live Leaders (with photos) from Firebase Firestore
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'leaders'),
+        (snap) => {
+          const leaders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          store.update((s) => ({ ...s, leaders }));
+        },
+        () => {}
+      )
+    );
+
     return () => unsubs.forEach((u) => u && u());
   }, [
     firebaseProfile?.id,
