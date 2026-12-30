@@ -6,19 +6,32 @@ import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { isFirebaseConfigured } from '../firebase';
 
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+      <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+    </svg>
+  );
+}
+
 export function Login() {
-  const { login, quickDemoLogin, toast } = useAuth();
+  const { login, loginWithGoogle, quickDemoLogin, toast } = useAuth();
   const { lang, toggleLang, theme, toggleTheme, t } = useThemeLang();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setBusy(true);
     try {
-      login(email, password);
+      await login(email, password);
       toast(lang === 'ar' ? 'أهلاً بك في IMPACT!' : 'Welcome to IMPACT!', 'success');
       navigate('/');
     } catch {
@@ -27,6 +40,38 @@ export function Login() {
           ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة'
           : 'Invalid email or password'
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      const profile = await loginWithGoogle();
+      if (profile) {
+        toast(lang === 'ar' ? `أهلاً بك يا ${profile.name}!` : `Welcome, ${profile.name}!`, 'success');
+        navigate('/');
+      }
+    } catch (err) {
+      if (err?.code === 'FIREBASE_NOT_CONFIGURED') {
+        setError(
+          lang === 'ar'
+            ? 'تسجيل الدخول بجوجل جاهز في الكود — أضف مفاتيح Firebase (VITE_FIREBASE_*) في ملف .env أو Vercel ثم فعّل Google من Firebase Console.'
+            : 'Google Sign-In is wired! Add VITE_FIREBASE_* keys in .env or Vercel and enable Google in Firebase Console.'
+        );
+      } else if (err?.code === 'auth/popup-closed-by-user') {
+        // user closed popup
+      } else {
+        setError(
+          lang === 'ar'
+            ? `تعذر تسجيل الدخول بجوجل: ${err?.message || 'حاول مرة أخرى'}`
+            : `Google sign-in failed: ${err?.message || 'Please try again'}`
+        );
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -73,6 +118,30 @@ export function Login() {
           <p className="muted text-sm" style={{ margin: '4px 0 0' }}>{t('schoolTag')}</p>
         </div>
 
+        {/* Google Sign-In Button */}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleGoogle}
+          className="btn btn-outline btn-lg"
+          style={{
+            width: '100%',
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+            marginBottom: 14,
+            boxShadow: 'var(--shadow-sm)'
+          }}
+        >
+          <GoogleIcon />
+          <span>{lang === 'ar' ? 'المتابعة بحساب جوجل' : 'Continue with Google'}</span>
+        </button>
+
+        <div className="row" style={{ gap: 10, marginBottom: 14 }}>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+          <span className="text-xs soft">{lang === 'ar' ? 'أو بالإيميل' : 'or with email'}</span>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+        </div>
+
         <form onSubmit={handleSubmit} className="stack">
           <div className="field">
             <label>{lang === 'ar' ? 'البريد الإلكتروني' : 'Email'}</label>
@@ -96,8 +165,12 @@ export function Login() {
               placeholder="••••••••"
             />
           </div>
-          {error && <div className="badge badge-danger" style={{ borderRadius: 10, padding: 10 }}>{error}</div>}
-          <button type="submit" className="btn btn-primary btn-lg">
+          {error && (
+            <div className="badge badge-danger" style={{ borderRadius: 10, padding: 10, whiteSpace: 'normal', lineHeight: 1.5 }}>
+              {error}
+            </div>
+          )}
+          <button type="submit" disabled={busy} className="btn btn-primary btn-lg">
             <LogIn size={18} />
             {t('login')}
           </button>

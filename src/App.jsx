@@ -22,7 +22,17 @@ import { Leaders } from './pages/Leaders';
 import { AdminDashboard } from './pages/AdminDashboard';
 
 function ProtectedApp() {
-  const { currentUser, perms } = useAuth();
+  const { currentUser, authLoading, needsProfileCompletion, perms } = useAuth();
+
+  if (authLoading) {
+    return (
+      <div className="auth-screen">
+        <div className="card" style={{ padding: '28px 36px', textAlign: 'center', fontWeight: 800 }}>
+          IMPACT...
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -32,6 +42,11 @@ function ProtectedApp() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     );
+  }
+
+  // Google Sign-In users must complete their group + phone + DOB before Approval Gate
+  if (needsProfileCompletion) {
+    return <Register googleMode />;
   }
 
   // Approval Gate before entering the app

@@ -1,29 +1,194 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as fbSignOut
+} from 'firebase/auth';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { store } from '../lib/store';
+import {
+  auth,
+  db as firestoreDb,
+  googleProvider,
+  isFirebaseConfigured,
+  SUPER_ADMIN_EMAILS
+} from '../firebase';
+import { generateShortCode, getDefaultAdminRoles } from '../lib/constants';
 
 const AuthContext = createContext(null);
 const SESSION_KEY = 'impact_session_uid_v1';
 
+const buildSafePublicProfile = (u) => ({
+  id: u.id,
+  name: u.name || '',
+  photo: u.photo || '',
+  team: u.team || 'tota',
+  shortCode: u.shortCode || '',
+  isSuperAdmin: !!u.isSuperAdmin,
+  isAdmin: !!u.isAdmin
+});
+
+const buildSafeBirthdayProfile = (u) => {
+  if (!u.dob) return null;
+  const d = new Date(u.dob);
+  if (Number.isNaN(d.getTime())) return null;
+  return {
+    id: u.id,
+    name: u.name || '',
+    photo: u.photo || '',
+    team: u.team || 'tota',
+    month: d.getMonth() + 1,
+    day: d.getDate()
+  };
+};
+
 export function AuthProvider({ children }) {
   const [dbState, setDbState] = useState(() => store.getState());
   const [sessionUid, setSessionUid] = useState(() => localStorage.getItem(SESSION_KEY) || null);
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [firebaseProfile, setFirebaseProfile] = useState(null);
+  const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => store.subscribe((next) => setDbState({ ...next })), []);
 
-  const currentUser = useMemo(() => {
-    if (!sessionUid) return null;
-    return (dbState.users || []).find((u) => u.id === sessionUid) || null;
-  }, [dbState.users, sessionUid]);
-
   const toast = (message, type = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 3400);
+    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 3600);
   };
 
-  const login = (email, password) => {
+  // Sync Firebase Auth user into Firestore users/{uid} + local reactive store cache
+  const hydrateFirebaseUser = async (fbUser) => {
+    if (!fbUser || !firestoreDb) {
+      setFirebaseUser(null);
+      setFirebaseProfile(null);
+      return null;
+    }
+    setFirebaseUser(fbUser);
+    const emailLower = (fbUser.email || '').toLowerCase();
+    const isSuper = SUPER_ADMIN_EMAILS.includes(emailLower);
+
+    try {
+      const ref = doc(firestoreDb, 'users', fbUser.uid);
+      const snap = await getDoc(ref);
+      let profile;
+      if (snap.exists()) {
+        profile = { id: fbUser.uid, ...snap.data() };
+        if (isSuper && !profile.isSuperAdmin) {
+          profile = { ...profile, isSuperAdmin: true, isAdmin: true, status: 'approved', isBlocked: false };
+          await setDoc(ref, { isSuperAdmin: true, isAdmin: true, status: 'approved', isBlocked: false }, { merge: true });
+        }
+      } else {
+        // First time Google/Firebase user — create stub awaiting profile completion & approval gate
+        profile = {
+          id: fbUser.uid,
+          email: emailLower,
+          name: fbUser.displayName || emailLower.split('@')[0] || 'عضو جديد',
+          photo: fbUser.photoURL || '',
+          phone: '',
+          whatsapp: '',
+          sameAsPhone: true,
+          dob: '',
+          area: '',
+          gender: 'male',
+          team: 'tota',
+          school: 'مدرسة IMPACT الرئيسية',
+          shortCode: generateShortCode(fbUser.displayName || 'IM'),
+          profileComplete: isSuper,
+          status: isSuper ? 'approved' : 'pending',
+          isSuperAdmin: isSuper,
+          isAdmin: isSuper,
+          isBlocked: false,
+          authProvider: fbUser.providerData?.[0]?.providerId || 'google.com',
+          adminRoles: isSuper
+            ? {
+                teamAdminTeams: ['tota', 'meshmesh', 'regala'],
+                pledgeAdminTeams: ['tota', 'meshmesh', 'regala'],
+                excuseAdminTeams: ['tota', 'meshmesh', 'regala'],
+                isSchoolAdmin: true,
+                isStoreAdmin: true,
+                isDevotionalAdmin: true,
+                isReportsAdmin: true
+              }
+            : getDefaultAdminRoles(),
+          notifPrefs: { devotionals: true, khalwa: true, prayers: true, meetings: true, community: true, mentions: true, birthdays: true },
+          createdAt: new Date().toISOString()
+        };
+        await setDoc(ref, profile);
+        if (profile.status === 'approved') {
+          await setDoc(doc(firestoreDb, 'publicMembers', fbUser.uid), buildSafePublicProfile(profile));
+        }
+      }
+
+      // Mirror into local store so existing pages stay reactive & consistent
+      store.update((s) => {
+        const rest = (s.users || []).filter((u) => u.id !== profile.id);
+        return { ...s, users: [profile, ...rest] };
+      });
+      setFirebaseProfile(profile);
+      localStorage.setItem(SESSION_KEY, profile.id);
+      setSessionUid(profile.id);
+      return profile;
+    } catch (err) {
+      console.error('Firestore hydrate error:', err);
+      toast('تعذر تحميل بيانات الحساب من Firestore — تأكد من نشر firestore.rules', 'error');
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthLoading(false);
+      return undefined;
+    }
+    // Handle Safari / mobile redirect result if used
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) return hydrateFirebaseUser(res.user);
+        return null;
+      })
+      .catch(() => {});
+
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        await hydrateFirebaseUser(fbUser);
+      } else {
+        setFirebaseUser(null);
+        setFirebaseProfile(null);
+        setSessionUid(null);
+        localStorage.removeItem(SESSION_KEY);
+      }
+      setAuthLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  const currentUser = useMemo(() => {
+    if (isFirebaseConfigured) {
+      if (!firebaseProfile) return null;
+      return (dbState.users || []).find((u) => u.id === firebaseProfile.id) || firebaseProfile;
+    }
+    if (!sessionUid) return null;
+    return (dbState.users || []).find((u) => u.id === sessionUid) || null;
+  }, [dbState.users, sessionUid, firebaseProfile]);
+
+  const needsProfileCompletion = Boolean(
+    currentUser &&
+      !currentUser.isSuperAdmin &&
+      (currentUser.profileComplete === false || !currentUser.phone || !currentUser.dob)
+  );
+
+  const login = async (email, password) => {
     const cleanEmail = email.trim().toLowerCase();
+    if (isFirebaseConfigured && auth) {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      return hydrateFirebaseUser(cred.user);
+    }
     const found = (store.getState().users || []).find(
       (u) => u.email.toLowerCase() === cleanEmail && u.password === password
     );
@@ -35,6 +200,28 @@ export function AuthProvider({ children }) {
     return found;
   };
 
+  const loginWithGoogle = async () => {
+    if (!isFirebaseConfigured || !auth || !googleProvider) {
+      const err = new Error('FIREBASE_NOT_CONFIGURED');
+      err.code = 'FIREBASE_NOT_CONFIGURED';
+      throw err;
+    }
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      return await hydrateFirebaseUser(result.user);
+    } catch (err) {
+      // Fallback for iPhone Safari / in-app browsers that block popups
+      if (
+        err?.code === 'auth/popup-blocked' ||
+        err?.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
+      throw err;
+    }
+  };
+
   const quickDemoLogin = (userId) => {
     const found = (store.getState().users || []).find((u) => u.id === userId);
     if (!found) return null;
@@ -43,16 +230,100 @@ export function AuthProvider({ children }) {
     return found;
   };
 
-  const register = (payload) => {
-    const newUser = store.registerMember(payload);
+  const register = async (payload) => {
+    if (isFirebaseConfigured && auth && firestoreDb) {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        payload.email.trim().toLowerCase(),
+        payload.password
+      );
+      const isSuper = SUPER_ADMIN_EMAILS.includes(payload.email.trim().toLowerCase());
+      const profile = {
+        id: cred.user.uid,
+        email: payload.email.trim().toLowerCase(),
+        name: payload.name.trim(),
+        phone: payload.phone.trim(),
+        whatsapp: payload.sameAsPhone ? payload.phone.trim() : (payload.whatsapp || payload.phone).trim(),
+        sameAsPhone: !!payload.sameAsPhone,
+        dob: payload.dob,
+        area: payload.area.trim(),
+        gender: payload.gender,
+        team: payload.team,
+        school: payload.school || 'مدرسة IMPACT الرئيسية',
+        photo: payload.photo || '',
+        shortCode: generateShortCode(payload.name),
+        profileComplete: true,
+        status: isSuper ? 'approved' : 'pending',
+        isSuperAdmin: isSuper,
+        isAdmin: isSuper,
+        isBlocked: false,
+        authProvider: 'password',
+        adminRoles: getDefaultAdminRoles(),
+        notifPrefs: { devotionals: true, khalwa: true, prayers: true, meetings: true, community: true, mentions: true, birthdays: true },
+        createdAt: new Date().toISOString()
+      };
+      await setDoc(doc(firestoreDb, 'users', cred.user.uid), profile);
+      const bday = buildSafeBirthdayProfile(profile);
+      if (profile.status === 'approved') {
+        await setDoc(doc(firestoreDb, 'publicMembers', cred.user.uid), buildSafePublicProfile(profile));
+        if (bday) await setDoc(doc(firestoreDb, 'publicBirthdays', cred.user.uid), bday);
+      }
+      store.update((s) => ({
+        ...s,
+        users: [profile, ...(s.users || []).filter((u) => u.id !== profile.id)]
+      }));
+      setFirebaseProfile(profile);
+      localStorage.setItem(SESSION_KEY, profile.id);
+      setSessionUid(profile.id);
+      return profile;
+    }
+
+    const newUser = store.registerMember({ ...payload, profileComplete: true });
     localStorage.setItem(SESSION_KEY, newUser.id);
     setSessionUid(newUser.id);
     return newUser;
   };
 
-  const logout = () => {
+  const completeGoogleProfile = async (payload) => {
+    if (!currentUser) throw new Error('NO_USER');
+    const updated = {
+      ...currentUser,
+      name: payload.name.trim(),
+      phone: payload.phone.trim(),
+      whatsapp: payload.sameAsPhone ? payload.phone.trim() : (payload.whatsapp || payload.phone).trim(),
+      sameAsPhone: !!payload.sameAsPhone,
+      dob: payload.dob,
+      area: payload.area.trim(),
+      gender: payload.gender,
+      team: payload.team,
+      school: payload.school || 'مدرسة IMPACT الرئيسية',
+      photo: payload.photo || currentUser.photo || '',
+      profileComplete: true
+    };
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'users', currentUser.id), updated, { merge: true });
+      const bday = buildSafeBirthdayProfile(updated);
+      if (updated.status === 'approved') {
+        await setDoc(doc(firestoreDb, 'publicMembers', currentUser.id), buildSafePublicProfile(updated), { merge: true });
+        if (bday) await setDoc(doc(firestoreDb, 'publicBirthdays', currentUser.id), bday, { merge: true });
+      }
+    }
+    store.update((s) => ({
+      ...s,
+      users: (s.users || []).map((u) => (u.id === updated.id ? updated : u))
+    }));
+    if (isFirebaseConfigured) setFirebaseProfile(updated);
+    return updated;
+  };
+
+  const logout = async () => {
+    if (isFirebaseConfigured && auth) {
+      await fbSignOut(auth).catch(() => {});
+    }
     localStorage.removeItem(SESSION_KEY);
     setSessionUid(null);
+    setFirebaseUser(null);
+    setFirebaseProfile(null);
   };
 
   // Permission helpers
@@ -109,12 +380,17 @@ export function AuthProvider({ children }) {
       value={{
         db: dbState,
         currentUser,
+        firebaseUser,
+        authLoading,
+        needsProfileCompletion,
         perms,
         publicMembers,
         publicBirthdays,
         login,
+        loginWithGoogle,
         quickDemoLogin,
         register,
+        completeGoogleProfile,
         logout,
         toast,
         toasts

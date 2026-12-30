@@ -103,20 +103,22 @@ service cloud.firestore {
 
     // Secret Leader Follow-up Notes
     match /followUpNotes/{noteId} {
-      allow read, write: if isGeneralAdmin() || isTeamAdminFor(resource.data.team);
+      allow read, update, delete: if isGeneralAdmin() || isTeamAdminFor(resource.data.team);
       allow create: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
     }
 
     // Attendance & Points
     match /attendance/{recordId} {
       allow read: if isApproved() && (resource.data.userId == request.auth.uid || isGeneralAdmin() || isTeamAdminFor(resource.data.team));
-      allow write: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+      allow create, update: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+      allow delete: if isGeneralAdmin() || isTeamAdminFor(resource.data.team);
     }
 
     // Meetings, RSVPs, Tasks
     match /meetings/{meetingId} {
       allow read: if isApproved();
-      allow write: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+      allow create, update: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+      allow delete: if isGeneralAdmin() || isTeamAdminFor(resource.data.team);
     }
 
     match /rsvps/{rsvpId} {

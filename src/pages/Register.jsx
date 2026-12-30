@@ -1,21 +1,21 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { UserPlus, Camera, ArrowRight, Moon, Sun, Globe } from 'lucide-react';
+import { UserPlus, Camera, ArrowRight, Moon, Sun, Globe, LogOut } from 'lucide-react';
 import { LOGO_URL, APP_NAME, TEAMS, calculateAge } from '../lib/constants';
 import { compressImageSafe } from '../lib/media';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 
-export function Register() {
-  const { register, db, toast } = useAuth();
+export function Register({ googleMode = false }) {
+  const { register, completeGoogleProfile, currentUser, logout, db, toast } = useAuth();
   const { lang, toggleLang, theme, toggleTheme, t } = useThemeLang();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
-    name: '',
-    email: '',
+    name: googleMode && currentUser ? currentUser.name || '' : '',
+    email: googleMode && currentUser ? currentUser.email || '' : '',
     password: '',
-    team: 'tota',
+    team: googleMode && currentUser ? currentUser.team || 'tota' : 'tota',
     school: db.schools?.[0]?.name || 'مدرسة IMPACT الرئيسية',
     phone: '',
     whatsapp: '',
@@ -23,10 +23,11 @@ export function Register() {
     dob: '',
     area: '',
     gender: 'male',
-    photo: ''
+    photo: googleMode && currentUser ? currentUser.photo || '' : ''
   });
   const [error, setError] = useState('');
   const [compressing, setCompressing] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const age = calculateAge(form.dob);
 
@@ -45,15 +46,20 @@ export function Register() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     if (!form.name.trim() || !form.phone.trim() || !form.dob || !form.area.trim()) {
       setError(lang === 'ar' ? 'يرجى استكمال كل البيانات المطلوبة' : 'Please fill all required fields');
       return;
     }
+    setBusy(true);
     try {
-      register(form);
+      if (googleMode) {
+        await completeGoogleProfile(form);
+      } else {
+        await register(form);
+      }
       toast(
         lang === 'ar'
           ? 'تم إرسال طلب الانضمام! بانتظار موافقة الإدارة'
@@ -62,11 +68,13 @@ export function Register() {
       );
       navigate('/');
     } catch (err) {
-      if (err.message === 'EMAIL_EXISTS') {
+      if (err?.message === 'EMAIL_EXISTS' || err?.code === 'auth/email-already-in-use') {
         setError(lang === 'ar' ? 'هذا البريد مسجّل بالفعل' : 'Email already registered');
       } else {
-        setError(lang === 'ar' ? 'حدث خطأ أثناء التسجيل' : 'Registration error');
+        setError(lang === 'ar' ? `حدث خطأ أثناء التسجيل: ${err?.message || ''}` : 'Registration error');
       }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -78,7 +86,9 @@ export function Register() {
             <img src={LOGO_URL} alt={APP_NAME} style={{ width: 46, height: 46, borderRadius: 12, objectFit: 'cover', border: '2px solid var(--brand-cyan)' }} />
             <div>
               <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
-                {lang === 'ar' ? 'استمارة الانضمام — IMPACT' : 'Join Request — IMPACT'}
+                {googleMode
+                  ? (lang === 'ar' ? 'استكمال بيانات حساب جوجل — IMPACT' : 'Complete Google Profile — IMPACT')
+                  : (lang === 'ar' ? 'استمارة الانضمام — IMPACT' : 'Join Request — IMPACT')}
               </h2>
               <span className="text-xs soft">
                 {lang === 'ar' ? 'اختر مجموعتك وأكمل بياناتك ليراجعها الأدمن' : 'Choose your group and complete your profile'}
@@ -96,7 +106,6 @@ export function Register() {
         </div>
 
         <form onSubmit={handleSubmit} className="stack">
-          {/* Team selection highlight */}
           <div className="field">
             <label>{lang === 'ar' ? 'اختر المجموعة *' : 'Choose Group *'}</label>
             <div className="grid grid-3" style={{ gap: 10 }}>
@@ -132,12 +141,14 @@ export function Register() {
             </div>
             <div className="field">
               <label>{lang === 'ar' ? 'البريد الإلكتروني *' : 'Email *'}</label>
-              <input type="email" className="input" required value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="you@example.com" />
+              <input type="email" className="input" required disabled={googleMode} value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="you@example.com" />
             </div>
-            <div className="field">
-              <label>{lang === 'ar' ? 'كلمة المرور *' : 'Password *'}</label>
-              <input type="password" className="input" minLength={6} required value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} placeholder="6+ chars" />
-            </div>
+            {!googleMode && (
+              <div className="field">
+                <label>{lang === 'ar' ? 'كلمة المرور *' : 'Password *'}</label>
+                <input type="password" className="input" minLength={6} required value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} placeholder="6+ chars" />
+              </div>
+            )}
             <div className="field">
               <label>{lang === 'ar' ? 'المدرسة / الفرع' : 'School / Branch'}</label>
               <select className="select" value={form.school} onChange={(e) => setForm((p) => ({ ...p, school: e.target.value }))}>
@@ -209,15 +220,24 @@ export function Register() {
 
           {error && <div className="badge badge-danger" style={{ borderRadius: 10, padding: 10 }}>{error}</div>}
 
-          <button type="submit" className="btn btn-primary btn-lg" disabled={compressing}>
+          <button type="submit" className="btn btn-primary btn-lg" disabled={compressing || busy}>
             <UserPlus size={18} />
-            {lang === 'ar' ? 'إرسال طلب الانضمام' : 'Submit Join Request'}
+            {googleMode
+              ? (lang === 'ar' ? 'حفظ البيانات وإرسال طلب الانضمام' : 'Save & Submit Request')
+              : (lang === 'ar' ? 'إرسال طلب الانضمام' : 'Submit Join Request')}
           </button>
 
-          <Link to="/login" className="btn btn-ghost" style={{ alignSelf: 'center' }}>
-            <ArrowRight size={15} />
-            {lang === 'ar' ? 'لديك حساب بالفعل؟ تسجيل الدخول' : 'Already have an account? Sign In'}
-          </Link>
+          {googleMode ? (
+            <button type="button" className="btn btn-ghost" style={{ alignSelf: 'center' }} onClick={logout}>
+              <LogOut size={15} />
+              {lang === 'ar' ? 'تسجيل الخروج' : 'Sign Out'}
+            </button>
+          ) : (
+            <Link to="/login" className="btn btn-ghost" style={{ alignSelf: 'center' }}>
+              <ArrowRight size={15} />
+              {lang === 'ar' ? 'لديك حساب بالفعل؟ تسجيل الدخول' : 'Already have an account? Sign In'}
+            </Link>
+          )}
         </form>
       </div>
     </div>
