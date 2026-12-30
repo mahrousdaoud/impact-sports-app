@@ -1,0 +1,198 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isApproved() {
+      return isSignedIn() && userDoc().status == 'approved' && userDoc().isBlocked != true;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && userDoc().isSuperAdmin == true;
+    }
+
+    function isGeneralAdmin() {
+      return isSuperAdmin() || (isApproved() && userDoc().isAdmin == true);
+    }
+
+    function isTeamAdminFor(teamId) {
+      return isGeneralAdmin() || (
+        isApproved() &&
+        userDoc().adminRoles != null &&
+        userDoc().adminRoles.teamAdminTeams != null &&
+        teamId in userDoc().adminRoles.teamAdminTeams
+      );
+    }
+
+    function isDevotionalAdmin() {
+      return isGeneralAdmin() || (
+        isApproved() &&
+        userDoc().adminRoles != null &&
+        userDoc().adminRoles.isDevotionalAdmin == true
+      );
+    }
+
+    function isReportsAdmin() {
+      return isGeneralAdmin() || (
+        isApproved() &&
+        userDoc().adminRoles != null &&
+        userDoc().adminRoles.isReportsAdmin == true
+      );
+    }
+
+    function isExcuseAdminFor(teamId) {
+      return isGeneralAdmin() || (
+        isApproved() &&
+        userDoc().adminRoles != null &&
+        userDoc().adminRoles.excuseAdminTeams != null &&
+        teamId in userDoc().adminRoles.excuseAdminTeams
+      );
+    }
+
+    // Strict Privacy: Private member records visible only to owner, super admin, general admin, or responsible team admin
+    match /users/{userId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isGeneralAdmin() ||
+        isTeamAdminFor(resource.data.team)
+      );
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && (
+        isSuperAdmin() ||
+        isGeneralAdmin() ||
+        (request.auth.uid == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['status', 'isSuperAdmin', 'isAdmin', 'adminRoles', 'isBlocked', 'points']))
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Safe Public Projection: ONLY name, photo, team, shortCode (no phone/whatsapp/address/email/birthdate year)
+    match /publicMembers/{userId} {
+      allow read: if isApproved();
+      allow write: if isSignedIn() && (request.auth.uid == userId || isGeneralAdmin());
+    }
+
+    // Safe Public Birthdays: ONLY name, photo, team, month, day
+    match /publicBirthdays/{userId} {
+      allow read: if isApproved();
+      allow write: if isSignedIn() && (request.auth.uid == userId || isGeneralAdmin());
+    }
+
+    // Private Birthday Wishes: Only recipient and sender (and super admin) can read
+    match /birthdayWishes/{wishId} {
+      allow read: if isApproved() && (
+        resource.data.toUserId == request.auth.uid ||
+        resource.data.fromUserId == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow create: if isApproved() && request.resource.data.fromUserId == request.auth.uid;
+      allow delete: if isApproved() && (
+        resource.data.fromUserId == request.auth.uid ||
+        resource.data.toUserId == request.auth.uid ||
+        isSuperAdmin()
+      );
+    }
+
+    // Secret Leader Follow-up Notes
+    match /followUpNotes/{noteId} {
+      allow read, write: if isGeneralAdmin() || isTeamAdminFor(resource.data.team);
+      allow create: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+    }
+
+    // Attendance & Points
+    match /attendance/{recordId} {
+      allow read: if isApproved() && (resource.data.userId == request.auth.uid || isGeneralAdmin() || isTeamAdminFor(resource.data.team));
+      allow write: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+    }
+
+    // Meetings, RSVPs, Tasks
+    match /meetings/{meetingId} {
+      allow read: if isApproved();
+      allow write: if isGeneralAdmin() || isTeamAdminFor(request.resource.data.team);
+    }
+
+    match /rsvps/{rsvpId} {
+      allow read: if isApproved();
+      allow write: if isApproved() && (request.resource.data.userId == request.auth.uid || isGeneralAdmin());
+    }
+
+    match /meetingTasks/{taskId} {
+      allow read: if isApproved();
+      allow write: if isApproved();
+    }
+
+    // Excuses: Private between owner & responsible admins
+    match /excuses/{excuseId} {
+      allow read: if isApproved() && (
+        resource.data.userId == request.auth.uid ||
+        isGeneralAdmin() ||
+        isExcuseAdminFor(resource.data.team) ||
+        isTeamAdminFor(resource.data.team)
+      );
+      allow create: if isApproved() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isGeneralAdmin() || isExcuseAdminFor(resource.data.team) || isTeamAdminFor(resource.data.team);
+    }
+
+    // Devotionals (Khulwa): Publish/Edit/Delete by Super Admin & Devotional Admin only
+    match /devotionals/{docId} {
+      allow read: if isApproved();
+      allow create, delete: if isDevotionalAdmin();
+      allow update: if isDevotionalAdmin() || (
+        isApproved() && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['reactions', 'comments'])
+      );
+    }
+
+    match /khalwaLogs/{logId} {
+      allow read: if isApproved() && (resource.data.userId == request.auth.uid || isGeneralAdmin() || isTeamAdminFor(resource.data.team));
+      allow create: if isApproved() && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Prayer Wall (supports anonymous requests)
+    match /prayers/{prayerId} {
+      allow read: if isApproved();
+      allow create: if isApproved();
+      allow update: if isApproved();
+      allow delete: if isApproved() && (resource.data.authorId == request.auth.uid || isGeneralAdmin());
+    }
+
+    // Community Group & Polls
+    match /communityPosts/{postId} {
+      allow read: if isApproved();
+      allow create: if isApproved();
+      allow update: if isApproved();
+      allow delete: if isApproved() && (resource.data.authorId == request.auth.uid || isGeneralAdmin());
+    }
+
+    match /polls/{pollId} {
+      allow read: if isApproved();
+      allow create: if isApproved();
+      allow update: if isApproved();
+      allow delete: if isGeneralAdmin() || (isApproved() && resource.data.authorId == request.auth.uid);
+    }
+
+    // Sports & Libraries
+    match /tournaments/{id} { allow read: if isApproved(); allow write: if isGeneralAdmin(); }
+    match /drills/{id} { allow read: if isApproved(); allow write: if isGeneralAdmin(); }
+    match /memories/{id} { allow read: if isApproved(); allow create, update: if isApproved(); allow delete: if isGeneralAdmin() || resource.data.authorId == request.auth.uid; }
+    match /quizzes/{id} { allow read: if isApproved(); allow update: if isApproved(); allow create, delete: if isGeneralAdmin(); }
+    match /mediaLibrary/{id} { allow read: if isApproved(); allow write: if isGeneralAdmin(); }
+    match /reports/{id} { allow read: if isApproved(); allow write: if isReportsAdmin(); }
+    match /leaders/{id} { allow read: if isApproved(); allow write: if isSuperAdmin(); }
+    match /schools/{id} { allow read: if true; allow write: if isGeneralAdmin(); }
+
+    // Notifications (per recipient)
+    match /notifications/{notifId} {
+      allow read, update, delete: if isApproved() && resource.data.recipientId == request.auth.uid;
+      allow create: if isApproved();
+    }
+  }
+}
