@@ -11,6 +11,7 @@ import {
 import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { store } from '../lib/store';
 import { buildPublicMember, buildPublicBirthday } from '../lib/firestoreUsers';
+import { runAutoChecksForUser } from '../lib/autoReminders';
 import {
   auth,
   db as firestoreDb,
@@ -494,6 +495,16 @@ export function AuthProvider({ children }) {
     () => (isFirebaseConfigured && livePublicBirthdays ? livePublicBirthdays : store.getPublicBirthdays()),
     [livePublicBirthdays, dbState.users]
   );
+
+  // Automatic daily notifications: Christian feasts/New Year, Khulwa reminder, Quiz reminder, and Admin summary
+  useEffect(() => {
+    if (!currentUser || !perms.isApproved) return;
+    if (isFirebaseConfigured && livePublicMembers === null) return;
+    const timer = setTimeout(() => {
+      runAutoChecksForUser({ currentUser, db: store.getState(), publicMembers }).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [currentUser?.id, perms.isApproved, livePublicMembers]);
 
   return (
     <AuthContext.Provider

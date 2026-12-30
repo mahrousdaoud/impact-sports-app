@@ -4,11 +4,14 @@ import { Bell, CheckCheck, Settings2, FlaskConical, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { markAllNotifsReadRemote, markNotifReadRemote } from '../lib/firestoreSync';
+import { sendQuizReminders } from '../lib/autoReminders';
 import { store } from '../lib/store';
 
 const PREF_KEYS = [
+  { key: 'occasions', ar: 'تهاني المناسبات والأعياد المسيحية', en: 'Feasts & New Year greetings' },
   { key: 'devotionals', ar: 'التأملات الجديدة', en: 'New devotionals' },
-  { key: 'khalwa', ar: 'إشعارات الخلوة للقادة', en: 'Khulwa alerts' },
+  { key: 'khalwa', ar: 'إشعارات وتذكير الخلوة اليومية', en: 'Khulwa alerts & reminders' },
+  { key: 'quiz', ar: 'تذكير سؤال اليوم والمسابقة', en: 'Daily quiz reminders' },
   { key: 'prayers', ar: 'طلبات الصلاة والصلوات', en: 'Prayer wall updates' },
   { key: 'meetings', ar: 'اللقاءات والاعتذارات', en: 'Meetings & excuses' },
   { key: 'community', ar: 'منشورات واستطلاعات المجموعة', en: 'Community posts & polls' },
@@ -17,7 +20,7 @@ const PREF_KEYS = [
 ];
 
 export function NotificationBell() {
-  const { db, currentUser, perms, toast } = useAuth();
+  const { db, currentUser, perms, publicMembers, toast } = useAuth();
   const { lang } = useThemeLang();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -125,16 +128,41 @@ export function NotificationBell() {
               </div>
             </div>
 
-            {perms.isSuperAdmin && (
-              <button
-                type="button"
-                onClick={testWebPush}
-                className="btn btn-outline btn-sm"
-                style={{ width: '100%', marginBottom: 12 }}
-              >
-                <FlaskConical size={15} />
-                {lang === 'ar' ? '🧪 فحص واختبار إشعار Push (سوبر أدمن فقط)' : '🧪 Test Web Push (Super Admin)'}
-              </button>
+            {(perms.isSuperAdmin || perms.isGeneralAdmin) && (
+              <div className="stack" style={{ gap: 6, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const activeQuiz = (db.quizzes || []).find((q) => q.active !== false) || (db.quizzes || [])[0];
+                    if (!activeQuiz) {
+                      toast(lang === 'ar' ? 'لا توجد مسابقة نشطة حالياً' : 'No active quiz', 'info');
+                      return;
+                    }
+                    const count = await sendQuizReminders({ activeQuiz, publicMembers });
+                    toast(
+                      count > 0
+                        ? (lang === 'ar' ? `تم إرسال تذكير المسابقة لـ ${count} عضو! 🧠` : `Sent to ${count} members!`)
+                        : (lang === 'ar' ? 'كل الأعضاء حلّوا المسابقة بالفعل 🎉' : 'Everyone answered!'),
+                      'success'
+                    );
+                  }}
+                  className="btn btn-secondary btn-sm"
+                  style={{ width: '100%' }}
+                >
+                  🧠 {lang === 'ar' ? 'تذكير كل من لم يحل المسابقة / سؤال اليوم' : 'Remind Pending Quiz Members'}
+                </button>
+                {perms.isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={testWebPush}
+                    className="btn btn-outline btn-sm"
+                    style={{ width: '100%' }}
+                  >
+                    <FlaskConical size={15} />
+                    {lang === 'ar' ? '🧪 فحص واختبار إشعار Push (سوبر أدمن فقط)' : '🧪 Test Web Push (Super Admin)'}
+                  </button>
+                )}
+              </div>
             )}
 
             {showPrefs ? (

@@ -4,6 +4,7 @@ import { Award, CalendarCheck, CheckCircle2, XCircle, Cake, Send,
   UserCog, Camera, Copy, FileWarning, Sparkles, Lock, X, Crown, UserCheck, MessageCircle
 } from 'lucide-react';
 import { DailyVerseCard } from '../components/DailyVerseCard';
+import { OccasionBanner } from '../components/OccasionBanner';
 import { QrCodeBox } from '../components/QrCodeBox';
 import { CertificateModal } from '../components/CertificateModal';
 import { Avatar } from '../components/Avatar';
@@ -194,6 +195,7 @@ export function StudentDashboard() {
 
   return (
     <div className="stack">
+      <OccasionBanner />
       <DailyVerseCard />
 
       {perms.isSuperAdmin && (

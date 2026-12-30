@@ -1,17 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, MessageCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, MessageCircle, BellRing } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { TEAMS, getTeamName } from '../lib/constants';
 import { buildWhatsAppUrl } from '../lib/firestoreUsers';
+import { sendMissingKhalwaReminders } from '../lib/autoReminders';
 import { Avatar } from './Avatar';
 
 export function TodayKhalwaPanel() {
-  const { db, perms, publicMembers } = useAuth();
+  const { db, perms, publicMembers, toast } = useAuth();
   const { lang } = useThemeLang();
   const todayStr = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(todayStr);
   const [teamFilter, setTeamFilter] = useState('all');
+  const [reminding, setReminding] = useState(false);
 
   const canSeePanel = perms.isSuperAdmin || perms.isGeneralAdmin || perms.teamAdminTeams.length > 0;
 
@@ -53,6 +55,27 @@ export function TodayKhalwaPanel() {
   const pendingList = membersList.filter((m) => !logsForDate.has(m.id));
   const memberById = Object.fromEntries(membersList.map((m) => [m.id, m]));
 
+  const remindAllPending = async () => {
+    if (!pendingList.length) return;
+    setReminding(true);
+    try {
+      const leaderIds = (publicMembers || [])
+        .filter((m) => m.isSuperAdmin || m.isAdmin || (teamFilter !== 'all' && (m.teamAdminTeams || []).includes(teamFilter)))
+        .map((m) => m.id);
+      const count = await sendMissingKhalwaReminders({ pendingMembers: pendingList, leaderIds, dateStr: date });
+      toast(
+        lang === 'ar'
+          ? `تم إرسال إشعار تذكير بالخلوة لـ ${count} عضو وإخطار القادة والأدمن العام! 🔔`
+          : `Sent Khulwa reminders to ${count} members!`,
+        'success'
+      );
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر الإرسال: ${err?.message || ''}` : 'Reminder failed', 'error');
+    } finally {
+      setReminding(false);
+    }
+  };
+
   if (!canSeePanel) return null;
 
   return (
@@ -91,6 +114,19 @@ export function TodayKhalwaPanel() {
               <option key={t.id} value={t.id}>{t.emoji} {lang === 'ar' ? t.nameAr : t.nameEn}</option>
             ))}
           </select>
+          {pendingList.length > 0 && (
+            <button
+              type="button"
+              disabled={reminding}
+              onClick={remindAllPending}
+              className="btn btn-orange btn-sm"
+            >
+              <BellRing size={14} />
+              {reminding
+                ? (lang === 'ar' ? 'جارٍ التذكير...' : 'Sending...')
+                : (lang === 'ar' ? `تذكير الكل (${pendingList.length})` : `Remind All (${pendingList.length})`)}
+            </button>
+          )}
         </div>
       </div>
 
