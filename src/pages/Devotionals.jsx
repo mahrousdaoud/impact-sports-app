@@ -7,6 +7,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { store } from '../lib/store';
+import { logKhalwaAndNotifyRemote } from '../lib/firestoreSync';
+import { TodayKhalwaPanel } from '../components/TodayKhalwaPanel';
 import { MentionInput } from '../components/MentionInput';
 import { MentionText } from '../components/MentionText';
 import { ReactionBar } from '../components/ReactionBar';
@@ -48,46 +50,32 @@ export function Devotionals() {
     }
   }, [highlightId]);
 
-  const handleTookKhalwa = (devotionalId = '') => {
+  const [khalwaBusy, setKhalwaBusy] = useState(false);
+
+  const handleTookKhalwa = async (devotionalId = '') => {
     if (tookToday) {
       toast(lang === 'ar' ? 'أنت سجّلت خلوتك النهارده بالفعل 🙌' : 'You already logged today’s Khulwa!', 'info');
       return;
     }
-    store.update((s) => ({
-      ...s,
-      khalwaLogs: [
-        {
-          id: store.uid('kl'),
-          userId: currentUser.id,
-          userName: currentUser.name,
-          team: currentUser.team,
-          date: todayStr,
-          createdAt: new Date().toISOString(),
-          devotionalId
-        },
-        ...(s.khalwaLogs || [])
-      ]
-    }));
-
-    // Notify Team Leader + General Admin / Super Admin
-    const recipients = [
-      ...store.getTeamLeaderIds(currentUser.team),
-      ...store.getSuperAndGeneralAdminIds()
-    ].filter((id) => id !== currentUser.id);
-
-    store.notifyMany(recipients, {
-      type: 'khalwa',
-      title: '📖 إشعار خلوة يومية',
-      body: `${currentUser.name} أخذ خلوته اليوم! 🔥`,
-      link: devotionalId ? `/devotionals?id=${devotionalId}` : '/devotionals'
-    });
-
-    toast(
-      lang === 'ar'
-        ? 'تم تسجيل خلوتك وإرسال إشعار لقائد مجموعتك والأدمن العام! 🔥'
-        : 'Khulwa logged! Your team leader and general admin were notified.',
-      'success'
-    );
+    setKhalwaBusy(true);
+    try {
+      const { notifiedCount } = await logKhalwaAndNotifyRemote({
+        currentUser,
+        publicMembers,
+        devotionalId,
+        dateStr: todayStr
+      });
+      toast(
+        lang === 'ar'
+          ? `تم تسجيل خلوتك في Firebase وإرسال إشعار لـ ${notifiedCount} قائد/أدمن! 🔥`
+          : `Khulwa logged & ${notifiedCount} leaders notified!`,
+        'success'
+      );
+    } catch (err) {
+      toast(lang === 'ar' ? `تعذر تسجيل الخلوة: ${err?.message || ''}` : 'Failed to log Khulwa', 'error');
+    } finally {
+      setKhalwaBusy(false);
+    }
   };
 
   const openCreate = () => {
@@ -283,6 +271,7 @@ export function Devotionals() {
             </span>
             <button
               type="button"
+              disabled={khalwaBusy}
               onClick={() => handleTookKhalwa(db.devotionals?.[0]?.id || '')}
               className={`btn btn-lg ${tookToday ? 'btn-success' : 'btn-orange'}`}
             >
@@ -300,6 +289,9 @@ export function Devotionals() {
           </div>
         </div>
       </div>
+
+      {/* Live Khulwa Tracker visible directly to Team Leaders, General Admins & Super Admins */}
+      <TodayKhalwaPanel />
 
       {/* Devotionals Feed */}
       {(db.devotionals || []).length === 0 ? (

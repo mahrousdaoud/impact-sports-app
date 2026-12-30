@@ -8,8 +8,9 @@ import {
   createUserWithEmailAndPassword,
   signOut as fbSignOut
 } from 'firebase/auth';
-import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { store } from '../lib/store';
+import { buildPublicMember, buildPublicBirthday } from '../lib/firestoreUsers';
 import {
   auth,
   db as firestoreDb,
@@ -51,6 +52,8 @@ export function AuthProvider({ children }) {
   const [sessionUid, setSessionUid] = useState(() => localStorage.getItem(SESSION_KEY) || null);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [firebaseProfile, setFirebaseProfile] = useState(null);
+  const [livePublicMembers, setLivePublicMembers] = useState(null);
+  const [livePublicBirthdays, setLivePublicBirthdays] = useState(null);
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [toasts, setToasts] = useState([]);
 
@@ -121,8 +124,13 @@ export function AuthProvider({ children }) {
         };
         await setDoc(ref, profile);
         if (profile.status === 'approved') {
-          await setDoc(doc(firestoreDb, 'publicMembers', fbUser.uid), buildSafePublicProfile(profile));
+          await setDoc(doc(firestoreDb, 'publicMembers', fbUser.uid), buildPublicMember(profile), { merge: true });
         }
+      }
+      if (profile.status === 'approved' && !profile.isBlocked) {
+        setDoc(doc(firestoreDb, 'publicMembers', fbUser.uid), buildPublicMember(profile), { merge: true }).catch(() => {});
+        const bday = buildPublicBirthday(profile);
+        if (bday) setDoc(doc(firestoreDb, 'publicBirthdays', fbUser.uid), bday, { merge: true }).catch(() => {});
       }
 
       // Mirror into local store so existing pages stay reactive & consistent
@@ -192,6 +200,75 @@ export function AuthProvider({ children }) {
     );
     return () => unsub();
   }, [firebaseProfile?.id, firebaseProfile?.isSuperAdmin, firebaseProfile?.isAdmin, firebaseProfile?.status, firebaseProfile?.isBlocked]);
+
+  // Live Firestore sync for publicMembers, publicBirthdays, notifications & khalwaLogs
+  useEffect(() => {
+    if (!isFirebaseConfigured || !firestoreDb || !firebaseProfile) return undefined;
+    if (firebaseProfile.status !== 'approved' || firebaseProfile.isBlocked) return undefined;
+
+    const unsubs = [];
+
+    // 1. Safe public projections
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'publicMembers'),
+        (snap) => setLivePublicMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'publicBirthdays'),
+        (snap) => setLivePublicBirthdays(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        () => {}
+      )
+    );
+
+    // 2. Live notifications for this exact recipient
+    unsubs.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'notifications'), where('recipientId', '==', firebaseProfile.id)),
+        (snap) => {
+          const items = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          store.update((s) => ({ ...s, notifications: items }));
+        },
+        () => {}
+      )
+    );
+
+    // 3. Live khalwaLogs (all for Super/General Admin, team-scoped for Team Leaders, own for Members)
+    const isGeneral = !!firebaseProfile.isSuperAdmin || !!firebaseProfile.isAdmin;
+    const teamAdminTeams = firebaseProfile.adminRoles?.teamAdminTeams || [];
+    const khalwaQuery = isGeneral
+      ? collection(firestoreDb, 'khalwaLogs')
+      : teamAdminTeams.length > 0
+        ? query(collection(firestoreDb, 'khalwaLogs'), where('team', 'in', teamAdminTeams.slice(0, 10)))
+        : query(collection(firestoreDb, 'khalwaLogs'), where('userId', '==', firebaseProfile.id));
+
+    unsubs.push(
+      onSnapshot(
+        khalwaQuery,
+        (snap) => {
+          const logs = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          store.update((s) => ({ ...s, khalwaLogs: logs }));
+        },
+        (err) => console.warn('khalwaLogs listener warning:', err?.message)
+      )
+    );
+
+    return () => unsubs.forEach((u) => u && u());
+  }, [
+    firebaseProfile?.id,
+    firebaseProfile?.status,
+    firebaseProfile?.isBlocked,
+    firebaseProfile?.isSuperAdmin,
+    firebaseProfile?.isAdmin,
+    JSON.stringify(firebaseProfile?.adminRoles?.teamAdminTeams || [])
+  ]);
 
   const currentUser = useMemo(() => {
     if (isFirebaseConfigured) {
@@ -397,8 +474,14 @@ export function AuthProvider({ children }) {
     };
   }, [currentUser]);
 
-  const publicMembers = useMemo(() => store.getPublicMembers(), [dbState.users]);
-  const publicBirthdays = useMemo(() => store.getPublicBirthdays(), [dbState.users]);
+  const publicMembers = useMemo(
+    () => (isFirebaseConfigured && livePublicMembers ? livePublicMembers : store.getPublicMembers()),
+    [livePublicMembers, dbState.users]
+  );
+  const publicBirthdays = useMemo(
+    () => (isFirebaseConfigured && livePublicBirthdays ? livePublicBirthdays : store.getPublicBirthdays()),
+    [livePublicBirthdays, dbState.users]
+  );
 
   return (
     <AuthContext.Provider

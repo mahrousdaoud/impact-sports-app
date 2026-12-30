@@ -2,17 +2,18 @@ import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db as firestoreDb, isFirebaseConfigured } from '../firebase';
 import { store } from './store';
 
-const buildPublicMember = (u) => ({
+export const buildPublicMember = (u) => ({
   id: u.id,
   name: u.name || '',
   photo: u.photo || '',
   team: u.team || 'tota',
   shortCode: u.shortCode || '',
   isSuperAdmin: !!u.isSuperAdmin,
-  isAdmin: !!u.isAdmin
+  isAdmin: !!u.isAdmin,
+  teamAdminTeams: Array.isArray(u.adminRoles?.teamAdminTeams) ? u.adminRoles.teamAdminTeams : []
 });
 
-const buildPublicBirthday = (u) => {
+export const buildPublicBirthday = (u) => {
   if (!u.dob) return null;
   const d = new Date(u.dob);
   if (Number.isNaN(d.getTime())) return null;
@@ -26,15 +27,28 @@ const buildPublicBirthday = (u) => {
   };
 };
 
+export function normalizeWaPhone(phone = '') {
+  const digits = String(phone || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('20')) return digits;
+  if (digits.startsWith('0')) return `2${digits}`;
+  return digits;
+}
+
+export function buildWhatsAppUrl({ phone = '', text = '' }) {
+  const waNum = normalizeWaPhone(phone);
+  const encoded = encodeURIComponent(text || '');
+  return waNum ? `https://wa.me/${waNum}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
 export async function updateUserAndSync(user, patch) {
   const updated = { ...user, ...patch };
-  // Update local reactive store immediately
   store.update((s) => ({
     ...s,
     users: (s.users || []).map((u) => (u.id === user.id ? updated : u))
   }));
 
-  // Persist to Firebase Firestore when connected
   if (isFirebaseConfigured && firestoreDb) {
     await setDoc(doc(firestoreDb, 'users', user.id), patch, { merge: true });
     if (updated.status === 'approved' && !updated.isBlocked) {
@@ -49,7 +63,6 @@ export async function updateUserAndSync(user, patch) {
 }
 
 export async function deleteUserAndSync(userId) {
-  // Remove from local reactive store immediately
   store.update((s) => ({
     ...s,
     users: (s.users || []).filter((u) => u.id !== userId),
@@ -61,7 +74,6 @@ export async function deleteUserAndSync(userId) {
     notifications: (s.notifications || []).filter((n) => n.recipientId !== userId)
   }));
 
-  // Delete from Firebase Firestore when connected
   if (isFirebaseConfigured && firestoreDb) {
     await deleteDoc(doc(firestoreDb, 'users', userId));
     await deleteDoc(doc(firestoreDb, 'publicMembers', userId)).catch(() => {});

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck, Settings2, FlaskConical, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
+import { markAllNotifsReadRemote, markNotifReadRemote } from '../lib/firestoreSync';
 import { store } from '../lib/store';
 
 const PREF_KEYS = [
@@ -32,19 +33,11 @@ export function NotificationBell() {
   const unreadCount = myNotifs.filter((n) => !n.read).length;
 
   const markAllRead = () => {
-    store.update((s) => ({
-      ...s,
-      notifications: s.notifications.map((n) =>
-        n.recipientId === currentUser.id ? { ...n, read: true } : n
-      )
-    }));
+    markAllNotifsReadRemote(myNotifs);
   };
 
   const openNotif = (n) => {
-    store.update((s) => ({
-      ...s,
-      notifications: s.notifications.map((x) => (x.id === n.id ? { ...x, read: true } : x))
-    }));
+    markNotifReadRemote(n.id);
     setOpen(false);
     if (n.link) navigate(n.link);
   };

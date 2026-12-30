@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Award, CalendarCheck, CheckCircle2, XCircle, Cake, Send,
-  UserCog, Camera, Copy, FileWarning, Sparkles, Lock, X, Crown, UserCheck
+import { Award, CalendarCheck, CheckCircle2, XCircle, Cake, Send,
+  UserCog, Camera, Copy, FileWarning, Sparkles, Lock, X, Crown, UserCheck, MessageCircle
 } from 'lucide-react';
 import { DailyVerseCard } from '../components/DailyVerseCard';
 import { QrCodeBox } from '../components/QrCodeBox';
@@ -11,7 +10,8 @@ import { Avatar } from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { store } from '../lib/store';
-import { updateUserAndSync } from '../lib/firestoreUsers';
+import { buildWhatsAppUrl, updateUserAndSync } from '../lib/firestoreUsers';
+import { sendNotificationsRemote } from '../lib/firestoreSync';
 import {
   ATTENDANCE_POINTS, getDynamicYears, MONTHS_AR, MONTHS_EN,
   TEAMS, getTeamById, getTeamName, LOGO_URL, calculateAge
@@ -137,32 +137,59 @@ export function StudentDashboard() {
     }
   };
 
-  const sendBirthdayWish = (e) => {
-    e.preventDefault();
+  const getBirthdayPhone = (memberId) => {
+    const u = (db.users || []).find((x) => x.id === memberId);
+    return u?.whatsapp || u?.phone || '';
+  };
+
+  const openBirthdayWhatsApp = (member, message) => {
+    const phone = getBirthdayPhone(member.id);
+    const text =
+      (message || '').trim() ||
+      `كل سنة وإنت طيب يا ${member.name}! 🎂🎉 عائلة IMPACT بتتمنالك سنة مليانة فرح ونجاح وبركة ❤️`;
+    const url = buildWhatsAppUrl({ phone, text });
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const sendBirthdayWish = (e, alsoOpenWhatsApp = false) => {
+    if (e) e.preventDefault();
     if (!wishTarget || !wishText.trim()) return;
+    const message = wishText.trim();
+    const target = wishTarget;
+
     store.update((s) => ({
       ...s,
       birthdayWishes: [
         {
           id: store.uid('bw'),
-          toUserId: wishTarget.id,
+          toUserId: target.id,
           fromUserId: currentUser.id,
-          message: wishText.trim(),
+          message,
           createdAt: new Date().toISOString()
         },
         ...(s.birthdayWishes || [])
       ]
     }));
-    store.addNotification({
-      recipientId: wishTarget.id,
+
+    sendNotificationsRemote([target.id], {
       type: 'birthday',
       title: '🎂 تهنئة عيد ميلاد خاصة!',
-      body: `${currentUser.name} أرسل لك تهنئة سرية في صندوق التهاني.`,
+      body: `${currentUser.name} أرسل لك تهنئة: "${message.slice(0, 80)}"`,
       link: '/?section=birthdays'
     });
+
+    if (alsoOpenWhatsApp) {
+      openBirthdayWhatsApp(target, message);
+    }
+
     setWishText('');
     setWishTarget(null);
-    toast(lang === 'ar' ? 'تم إرسال التهنئة الخاصة بنجاح 🎉' : 'Private wish sent!', 'success');
+    toast(
+      alsoOpenWhatsApp
+        ? (lang === 'ar' ? 'تم حفظ التهنئة وفتح واتساب لإرسالها فوراً 🎉' : 'Saved & opened WhatsApp!')
+        : (lang === 'ar' ? 'تم إرسال التهنئة الخاصة بنجاح 🎉' : 'Private wish sent!'),
+      'success'
+    );
   };
 
   return (
@@ -454,14 +481,28 @@ export function StudentDashboard() {
                     </div>
                   </div>
                   {b.id !== currentUser.id && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => setWishTarget(b)}
-                    >
-                      <Send size={13} />
-                      {lang === 'ar' ? 'تهنئة خاصة' : 'Wish'}
-                    </button>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-success btn-sm"
+                        title={lang === 'ar' ? 'تهنئة فورية على واتساب' : 'Send on WhatsApp'}
+                        onClick={() => openBirthdayWhatsApp(b, '')}
+                      >
+                        <MessageCircle size={13} />
+                        {lang === 'ar' ? 'واتساب' : 'WA'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setWishText(`كل سنة وإنت طيب يا ${b.name}! 🎂🎉 عقبال سنين كتير مليانة فرح ونجاح وبركة ❤️`);
+                          setWishTarget(b);
+                        }}
+                      >
+                        <Send size={13} />
+                        {lang === 'ar' ? 'تهنئة' : 'Wish'}
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
@@ -558,18 +599,33 @@ export function StudentDashboard() {
               </h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setWishTarget(null)}><X size={18} /></button>
             </div>
-            <form onSubmit={sendBirthdayWish} className="stack">
+            <form onSubmit={(e) => sendBirthdayWish(e, true)} className="stack">
               <textarea
                 className="textarea"
                 required
                 value={wishText}
                 onChange={(e) => setWishText(e.target.value)}
-                placeholder={lang === 'ar' ? 'اكتب تهنئتك السرية...' : 'Write your private birthday wish...'}
+                placeholder={lang === 'ar' ? 'اكتب تهنئتك...' : 'Write your birthday wish...'}
               />
-              <button type="submit" className="btn btn-primary">
-                <Send size={15} />
-                {lang === 'ar' ? 'إرسال بشكل خاص' : 'Send Privately'}
-              </button>
+              {getBirthdayPhone(wishTarget.id) ? (
+                <div className="text-xs soft">
+                  📱 {lang === 'ar' ? 'هيفتحلك شات واتساب العضو مباشرة برقم:' : 'Opens WhatsApp directly:'} {getBirthdayPhone(wishTarget.id)}
+                </div>
+              ) : (
+                <div className="text-xs soft">
+                  {lang === 'ar' ? 'سيتم فتح واتساب مع الرسالة جاهزة لاختيار جهة الاتصال (حفاظاً على خصوصية الأرقام).' : 'Opens WhatsApp with your message ready.'}
+                </div>
+              )}
+              <div className="grid grid-2" style={{ gap: 8 }}>
+                <button type="submit" className="btn btn-success">
+                  <MessageCircle size={15} />
+                  {lang === 'ar' ? 'إرسال على واتساب فوراً' : 'Send via WhatsApp'}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={() => sendBirthdayWish(null, false)}>
+                  <Send size={15} />
+                  {lang === 'ar' ? 'تهنئة خاصة بالتطبيق' : 'In-App Only'}
+                </button>
+              </div>
             </form>
           </div>
         </div>

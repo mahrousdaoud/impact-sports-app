@@ -2,12 +2,13 @@ import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ShieldCheck, UserCheck, CalendarCheck, BellRing, MailCheck,
-  ClipboardCheck, Users, GraduationCap, HardDriveDownload, Crown
+  ClipboardCheck, Users, GraduationCap, HardDriveDownload, Crown, BookOpen
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminRoles } from './admin/AdminRoles';
+import { TodayKhalwaPanel } from '../components/TodayKhalwaPanel';
 import { AdminAttendance } from './admin/AdminAttendance';
 import { AdminFollowUpRadar } from './admin/AdminFollowUpRadar';
 import { AdminExcuses } from './admin/AdminExcuses';
@@ -28,6 +29,7 @@ export function AdminDashboard() {
   const tabs = [
     perms.isGeneralAdmin && { id: 'access', label: lang === 'ar' ? `بوابة الدخول (${pendingCount})` : `Access (${pendingCount})`, icon: UserCheck },
     perms.isSuperAdmin && { id: 'roles', label: lang === 'ar' ? 'الأدمنز والصلاحيات' : 'Admins & Roles', icon: Crown },
+    (perms.isGeneralAdmin || perms.teamAdminTeams.length > 0) && { id: 'khalwa', label: lang === 'ar' ? 'خلوة اليوم' : 'Today Khulwa', icon: BookOpen },
     (perms.isGeneralAdmin || perms.teamAdminTeams.length > 0) && { id: 'attendance', label: lang === 'ar' ? 'الحضور والنقاط' : 'Attendance', icon: CalendarCheck },
     (perms.isGeneralAdmin || perms.teamAdminTeams.length > 0) && { id: 'radar', label: lang === 'ar' ? 'رادار الافتقاد' : 'Radar', icon: BellRing },
     (perms.isGeneralAdmin || perms.excuseAdminTeams.length > 0 || perms.teamAdminTeams.length > 0) && { id: 'excuses', label: lang === 'ar' ? 'الاعتذارات' : 'Excuses', icon: MailCheck },
@@ -83,6 +85,7 @@ export function AdminDashboard() {
 
       {activeTab === 'access' && <AdminAccess />}
       {activeTab === 'roles' && <AdminRoles />}
+      {activeTab === 'khalwa' && <TodayKhalwaPanel />}
       {activeTab === 'attendance' && <AdminAttendance />}
       {activeTab === 'radar' && <AdminFollowUpRadar />}
       {activeTab === 'excuses' && <AdminExcuses />}
