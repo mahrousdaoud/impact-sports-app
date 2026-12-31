@@ -283,7 +283,10 @@ export function AuthProvider({ children }) {
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
           store.update((s) => ({ ...s, communityPosts: posts }));
         },
-        () => {}
+        (err) => {
+          console.error('communityPosts listener error:', err);
+          toast('تعذر تحميل الآيات والمنشورات من Firebase — تأكد من نشر firestore.rules', 'error');
+        }
       )
     );
 
