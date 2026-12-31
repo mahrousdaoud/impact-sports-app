@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Flame, BookOpen, Plus, Trash2, X, List, Send } from 'lucide-react';
+import { Flame, BookOpen, Plus, Trash2, X, List, Send, MessageCircle } from 'lucide-react';
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db as firestoreDb, isFirebaseConfigured } from '../firebase';
 import { getTodayVerse } from '../data/dailyVerses';
@@ -9,6 +9,8 @@ import { store } from '../lib/store';
 import { getTeamName } from '../lib/constants';
 import { Avatar } from './Avatar';
 import { ReactionBar } from './ReactionBar';
+import { MentionInput } from './MentionInput';
+import { MentionText } from './MentionText';
 
 export function DailyVerseCard() {
   const { lang } = useThemeLang();
@@ -19,6 +21,9 @@ export function DailyVerseCard() {
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [commentText, setCommentText] = useState({});
+  const [replyOpen, setReplyOpen] = useState({});
+  const [replyText, setReplyText] = useState({});
 
   const fallbackVerse = getTodayVerse();
   const streak = currentUser ? store.getKhalwaStreak(currentUser.id) : 0;
@@ -29,15 +34,24 @@ export function DailyVerseCard() {
     [publicMembers]
   );
 
-  // Member-published daily verses (stored in communityPosts with type === 'daily_verse' for instant Firestore live sync)
-  const todayVerses = useMemo(() => {
+  // All member-published daily verses (today + recent visible to everyone!)
+  const allVerses = useMemo(() => {
     return (db.communityPosts || [])
-      .filter((p) => p.type === 'daily_verse' && p.date === todayStr)
+      .filter((p) => p.type === 'daily_verse')
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-  }, [db.communityPosts, todayStr]);
+  }, [db.communityPosts]);
 
-  const activeVerse = todayVerses[0] || null;
+  const todayVerses = useMemo(
+    () => allVerses.filter((p) => p.date === todayStr),
+    [allVerses, todayStr]
+  );
+
+  const activeVerse = todayVerses[0] || allVerses[0] || null;
   const activeAuthor = activeVerse ? memberMap[activeVerse.authorId] : null;
+  const activeCommentCount = (activeVerse?.comments || []).reduce(
+    (sum, c) => sum + 1 + (c.replies?.length || 0),
+    0
+  );
 
   const publishVerse = async (e) => {
     e.preventDefault();
@@ -53,7 +67,7 @@ export function DailyVerseCard() {
         verseText: verseText.trim(),
         reference: reference.trim(),
         note: note.trim(),
-        text: verseText.trim(),
+        text: `${verseText.trim()}${reference.trim() ? `\n— ${reference.trim()}` : ''}${note.trim() ? `\n💡 ${note.trim()}` : ''}`,
         authorId: currentUser.id,
         authorName: currentUser.name,
         authorTeam: currentUser.team,
@@ -124,6 +138,57 @@ export function DailyVerseCard() {
     }
   };
 
+  const addComment = async (v) => {
+    const val = (commentText[v.id] || '').trim();
+    if (!val) return;
+    const newComment = {
+      id: store.uid('dvc'),
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      text: val,
+      createdAt: new Date().toISOString(),
+      replies: []
+    };
+    const nextComments = [...(v.comments || []), newComment];
+    store.update((s) => ({
+      ...s,
+      communityPosts: (s.communityPosts || []).map((p) =>
+        p.id === v.id ? { ...p, comments: nextComments } : p
+      )
+    }));
+    setCommentText((p) => ({ ...p, [v.id]: '' }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', v.id), { comments: nextComments }, { merge: true }).catch(() => {});
+    }
+  };
+
+  const addReply = async (v, commentId) => {
+    const key = `${v.id}-${commentId}`;
+    const val = (replyText[key] || '').trim();
+    if (!val) return;
+    const newReply = {
+      id: store.uid('dvr'),
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      text: val,
+      createdAt: new Date().toISOString()
+    };
+    const nextComments = (v.comments || []).map((c) =>
+      c.id === commentId ? { ...c, replies: [...(c.replies || []), newReply] } : c
+    );
+    store.update((s) => ({
+      ...s,
+      communityPosts: (s.communityPosts || []).map((p) =>
+        p.id === v.id ? { ...p, comments: nextComments } : p
+      )
+    }));
+    setReplyText((p) => ({ ...p, [key]: '' }));
+    setReplyOpen((p) => ({ ...p, [key]: false }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', v.id), { comments: nextComments }, { merge: true }).catch(() => {});
+    }
+  };
+
   return (
     <>
       <div className="hero-banner">
@@ -138,11 +203,8 @@ export function DailyVerseCard() {
                 {lang === 'ar' ? 'آية اليوم' : 'Verse of the Day'}
               </span>
               {activeVerse && (
-                <span
-                  className="badge"
-                  style={{ background: 'rgba(0,212,255,0.25)', color: '#fff' }}
-                >
-                  {lang === 'ar' ? 'مشاركة الأعضاء ✨' : 'Member Shared ✨'}
+                <span className="badge" style={{ background: 'rgba(0,212,255,0.25)', color: '#fff' }}>
+                  {lang === 'ar' ? 'ظاهرة للجميع ✨' : 'Shared with Everyone ✨'}
                 </span>
               )}
             </div>
@@ -162,6 +224,7 @@ export function DailyVerseCard() {
                   <Avatar name={activeAuthor?.name || activeVerse.authorName || '?'} src={activeAuthor?.photo} size={22} />
                   <span>
                     {lang === 'ar' ? 'نشرها:' : 'By:'} {activeAuthor?.name || activeVerse.authorName}
+                    {activeAuthor ? ` (${getTeamName(activeAuthor.team, lang)})` : ''}
                   </span>
                 </span>
               )}
@@ -173,34 +236,48 @@ export function DailyVerseCard() {
               </p>
             )}
 
+            {/* Direct live Reaction Bar right on the hero card */}
+            {activeVerse && (
+              <div style={{ marginBottom: 12 }}>
+                <ReactionBar
+                  compact
+                  light
+                  reactions={activeVerse.reactions}
+                  onToggle={(emoji) => toggleReaction(activeVerse, emoji)}
+                />
+              </div>
+            )}
+
             <div className="row" style={{ gap: 8 }}>
               <button
                 type="button"
                 onClick={() => setShowPublish(true)}
                 className="btn btn-sm"
                 style={{
-                  background: 'rgba(255,255,255,0.22)',
+                  background: 'rgba(255,255,255,0.24)',
                   color: '#fff',
-                  border: '1px solid rgba(255,255,255,0.4)'
+                  border: '1px solid rgba(255,255,255,0.45)'
                 }}
               >
                 <Plus size={14} />
                 {lang === 'ar' ? 'انشر آية اليوم بنفسك' : 'Share a Verse'}
               </button>
 
-              {todayVerses.length > 0 && (
+              {allVerses.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowAll(true)}
                   className="btn btn-sm"
                   style={{
-                    background: 'rgba(255,255,255,0.12)',
+                    background: 'rgba(255,255,255,0.14)',
                     color: '#fff',
-                    border: '1px solid rgba(255,255,255,0.25)'
+                    border: '1px solid rgba(255,255,255,0.28)'
                   }}
                 >
-                  <List size={14} />
-                  {lang === 'ar' ? `آيات اليوم (${todayVerses.length})` : `Today's Verses (${todayVerses.length})`}
+                  <MessageCircle size={14} />
+                  {lang === 'ar'
+                    ? `التعليقات (${activeCommentCount}) وكل الآيات (${allVerses.length})`
+                    : `Comments (${activeCommentCount}) & All (${allVerses.length})`}
                 </button>
               )}
             </div>
@@ -233,7 +310,7 @@ export function DailyVerseCard() {
             <div className="row-between" style={{ marginBottom: 12 }}>
               <h3 className="card-title">
                 <BookOpen size={19} color="var(--brand-primary-soft)" />
-                {lang === 'ar' ? 'انشر آية اليوم بنفسك' : 'Publish Verse of the Day'}
+                {lang === 'ar' ? 'انشر آية اليوم بنفسك (تظهر للجميع)' : 'Publish Verse of the Day'}
               </h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setShowPublish(false)}>
                 <X size={18} />
@@ -279,31 +356,34 @@ export function DailyVerseCard() {
         </div>
       )}
 
-      {/* All Today's Verses Modal */}
+      {/* All Published Verses Modal (with Full Comments, Replies, & Unlimited Emoji Reactions!) */}
       {showAll && (
         <div className="modal-backdrop" onClick={() => setShowAll(false)}>
-          <div className="modal-panel" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="row-between" style={{ marginBottom: 12 }}>
               <h3 className="card-title">
-                <BookOpen size={19} color="var(--brand-primary-soft)" />
-                {lang === 'ar' ? `آيات اليوم (${todayVerses.length})` : `Today's Verses (${todayVerses.length})`}
+                <List size={19} color="var(--brand-primary-soft)" />
+                {lang === 'ar' ? `الآيات المنشورة للجميع (${allVerses.length})` : `Published Verses (${allVerses.length})`}
               </h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setShowAll(false)}>
                 <X size={18} />
               </button>
             </div>
-            <div className="stack" style={{ gap: 12 }}>
-              {todayVerses.map((v) => {
+
+            <div className="stack" style={{ gap: 14 }}>
+              {allVerses.map((v) => {
                 const au = memberMap[v.authorId];
                 const canDelete = v.authorId === currentUser.id || perms.isGeneralAdmin;
                 return (
                   <div key={v.id} className="card" style={{ padding: 14, background: 'var(--bg-subtle)' }}>
                     <div className="row-between" style={{ marginBottom: 8 }}>
                       <div className="row" style={{ gap: 8 }}>
-                        <Avatar name={au?.name || v.authorName || '?'} src={au?.photo} size={32} />
+                        <Avatar name={au?.name || v.authorName || '?'} src={au?.photo} size={34} />
                         <div>
                           <div className="fw-bold text-sm">{au?.name || v.authorName}</div>
-                          <div className="text-xs soft">{getTeamName(au?.team || v.authorTeam, lang)}</div>
+                          <div className="text-xs soft">
+                            {getTeamName(au?.team || v.authorTeam, lang)} • {v.date}
+                          </div>
                         </div>
                       </div>
                       {canDelete && (
@@ -312,12 +392,80 @@ export function DailyVerseCard() {
                         </button>
                       )}
                     </div>
-                    <p style={{ margin: '0 0 4px', fontWeight: 800, fontSize: '1rem', lineHeight: 1.7 }}>
+
+                    <p style={{ margin: '0 0 4px', fontWeight: 800, fontSize: '1.05rem', lineHeight: 1.7 }}>
                       «{v.verseText}»
                     </p>
                     {v.reference && <div className="text-xs muted fw-bold" style={{ marginBottom: 6 }}>— {v.reference}</div>}
-                    {v.note && <div className="text-sm muted" style={{ marginBottom: 8 }}>💡 {v.note}</div>}
-                    <ReactionBar compact reactions={v.reactions} onToggle={(emoji) => toggleReaction(v, emoji)} />
+                    {v.note && <div className="text-sm muted" style={{ marginBottom: 10 }}>💡 {v.note}</div>}
+
+                    <ReactionBar reactions={v.reactions} onToggle={(emoji) => toggleReaction(v, emoji)} />
+
+                    <div className="divider" />
+
+                    <div className="stack" style={{ gap: 8 }}>
+                      {(v.comments || []).map((c) => {
+                        const ca = memberMap[c.authorId];
+                        const rKey = `${v.id}-${c.id}`;
+                        return (
+                          <div key={c.id} style={{ background: 'var(--bg-elevated)', padding: 10, borderRadius: 12, border: '1px solid var(--border)' }}>
+                            <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+                              <Avatar name={ca?.name || c.authorName || '?'} src={ca?.photo} size={28} />
+                              <div style={{ flex: 1 }}>
+                                <div className="fw-bold text-xs">{ca?.name || c.authorName || 'عضو'}</div>
+                                <div className="text-sm"><MentionText text={c.text} /></div>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '2px 6px', fontSize: '0.75rem' }}
+                                  onClick={() => setReplyOpen((prev) => ({ ...prev, [rKey]: !prev[rKey] }))}
+                                >
+                                  {lang === 'ar' ? 'رد' : 'Reply'}
+                                </button>
+                                {(c.replies || []).length > 0 && (
+                                  <div className="stack" style={{ gap: 4, marginTop: 6, paddingInlineStart: 10, borderInlineStart: '2px solid var(--border-strong)' }}>
+                                    {c.replies.map((r) => {
+                                      const ra = memberMap[r.authorId];
+                                      return (
+                                        <div key={r.id} className="text-xs">
+                                          <strong>{ra?.name || r.authorName || 'عضو'}:</strong> <MentionText text={r.text} />
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                {replyOpen[rKey] && (
+                                  <div className="row" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
+                                    <MentionInput
+                                      multiline={false}
+                                      value={replyText[rKey] || ''}
+                                      onChange={(val) => setReplyText((prev) => ({ ...prev, [rKey]: val }))}
+                                      placeholder={lang === 'ar' ? 'اكتب ردك...' : 'Write reply...'}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') addReply(v, c.id); }}
+                                    />
+                                    <button className="btn btn-primary btn-sm" onClick={() => addReply(v, c.id)}>
+                                      <Send size={13} />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="row" style={{ flexWrap: 'nowrap' }}>
+                        <MentionInput
+                          multiline={false}
+                          value={commentText[v.id] || ''}
+                          onChange={(val) => setCommentText((prev) => ({ ...prev, [v.id]: val }))}
+                          placeholder={lang === 'ar' ? 'اكتب تعليقك على الآية...' : 'Comment on this verse...'}
+                          onKeyDown={(e) => { if (e.key === 'Enter') addComment(v); }}
+                        />
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => addComment(v)}>
+                          <Send size={14} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 );
               })}

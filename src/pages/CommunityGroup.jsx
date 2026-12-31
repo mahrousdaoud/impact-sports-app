@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { MessageSquare, Image as ImageIcon, Paperclip, Send, Trash2, Download } from 'lucide-react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { db as firestoreDb, isFirebaseConfigured } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useThemeLang } from '../context/ThemeLangContext';
 import { store } from '../lib/store';
@@ -29,7 +31,7 @@ export function CommunityGroup() {
   );
 
   const posts = (db.communityPosts || []).filter(
-    (p) => p.type !== 'daily_verse' && (teamFilter === 'all' || p.targetTeam === 'all' || p.targetTeam === teamFilter)
+    (p) => teamFilter === 'all' || p.targetTeam === 'all' || p.targetTeam === teamFilter
   );
 
   const handleFile = async (e) => {
@@ -52,13 +54,14 @@ export function CommunityGroup() {
     e.target.value = '';
   };
 
-  const publish = (e) => {
+  const publish = async (e) => {
     e.preventDefault();
     if (!text.trim() && attachments.length === 0) return;
     const post = {
       id: store.uid('cp'),
       targetTeam,
       authorId: currentUser.id,
+      authorName: currentUser.name,
       text: text.trim(),
       attachments,
       reactions: {},
@@ -66,6 +69,9 @@ export function CommunityGroup() {
       createdAt: new Date().toISOString()
     };
     store.update((s) => ({ ...s, communityPosts: [post, ...(s.communityPosts || [])] }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', post.id), post).catch(() => {});
+    }
     const { isAll, mentionedIds } = extractMentions(post.text, publicMembers);
     if (isAll) {
       store.notifyMany(publicMembers.filter((m) => m.id !== currentUser.id).map((m) => m.id), {
@@ -87,53 +93,65 @@ export function CommunityGroup() {
     toast(lang === 'ar' ? 'تم نشر المنشور!' : 'Post published!', 'success');
   };
 
-  const deletePost = (id) => {
+  const deletePost = async (id) => {
     store.update((s) => ({ ...s, communityPosts: s.communityPosts.filter((p) => p.id !== id) }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await deleteDoc(doc(firestoreDb, 'communityPosts', id)).catch(() => {});
+    }
   };
 
-  const toggleReaction = (postId, emoji) => {
+  const toggleReaction = async (postId, emoji) => {
+    const post = (db.communityPosts || []).find((p) => p.id === postId);
+    if (!post) return;
+    const next = { ...(post.reactions || {}) };
+    const arr = new Set(next[emoji] || []);
+    if (arr.has(currentUser.id)) arr.delete(currentUser.id);
+    else arr.add(currentUser.id);
+    next[emoji] = Array.from(arr);
+
     store.update((s) => ({
       ...s,
-      communityPosts: s.communityPosts.map((p) => {
-        if (p.id !== postId) return p;
-        const next = { ...(p.reactions || {}) };
-        const arr = new Set(next[emoji] || []);
-        if (arr.has(currentUser.id)) arr.delete(currentUser.id);
-        else arr.add(currentUser.id);
-        next[emoji] = Array.from(arr);
-        return { ...p, reactions: next };
-      })
+      communityPosts: s.communityPosts.map((p) => (p.id === postId ? { ...p, reactions: next } : p))
     }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', postId), { reactions: next }, { merge: true }).catch(() => {});
+    }
   };
 
-  const addComment = (postId) => {
+  const addComment = async (postId) => {
     const val = (commentText[postId] || '').trim();
     if (!val) return;
-    const c = { id: store.uid('cpc'), authorId: currentUser.id, text: val, createdAt: new Date().toISOString(), reactions: {}, replies: [] };
+    const post = (db.communityPosts || []).find((p) => p.id === postId);
+    if (!post) return;
+    const c = { id: store.uid('cpc'), authorId: currentUser.id, authorName: currentUser.name, text: val, createdAt: new Date().toISOString(), reactions: {}, replies: [] };
+    const nextComments = [...(post.comments || []), c];
     store.update((s) => ({
       ...s,
-      communityPosts: s.communityPosts.map((p) => (p.id === postId ? { ...p, comments: [...(p.comments || []), c] } : p))
+      communityPosts: s.communityPosts.map((p) => (p.id === postId ? { ...p, comments: nextComments } : p))
     }));
     setCommentText((p) => ({ ...p, [postId]: '' }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', postId), { comments: nextComments }, { merge: true }).catch(() => {});
+    }
   };
 
-  const addReply = (postId, commentId) => {
+  const addReply = async (postId, commentId) => {
     const key = `${postId}-${commentId}`;
     const val = (replyText[key] || '').trim();
     if (!val) return;
-    const r = { id: store.uid('cpr'), authorId: currentUser.id, text: val, createdAt: new Date().toISOString() };
+    const post = (db.communityPosts || []).find((p) => p.id === postId);
+    if (!post) return;
+    const r = { id: store.uid('cpr'), authorId: currentUser.id, authorName: currentUser.name, text: val, createdAt: new Date().toISOString() };
+    const nextComments = (post.comments || []).map((c) => (c.id === commentId ? { ...c, replies: [...(c.replies || []), r] } : c));
     store.update((s) => ({
       ...s,
-      communityPosts: s.communityPosts.map((p) => {
-        if (p.id !== postId) return p;
-        return {
-          ...p,
-          comments: (p.comments || []).map((c) => (c.id === commentId ? { ...c, replies: [...(c.replies || []), r] } : c))
-        };
-      })
+      communityPosts: s.communityPosts.map((p) => (p.id === postId ? { ...p, comments: nextComments } : p))
     }));
     setReplyText((p) => ({ ...p, [key]: '' }));
     setReplyOpen((p) => ({ ...p, [key]: false }));
+    if (isFirebaseConfigured && firestoreDb) {
+      await setDoc(doc(firestoreDb, 'communityPosts', postId), { comments: nextComments }, { merge: true }).catch(() => {});
+    }
   };
 
   return (
@@ -218,6 +236,9 @@ export function CommunityGroup() {
                 </div>
               </div>
               <div className="row" style={{ gap: 6 }}>
+                {p.type === 'daily_verse' && (
+                  <span className="badge badge-warning">📖 {lang === 'ar' ? 'آية اليوم' : 'Daily Verse'}</span>
+                )}
                 <span className="badge badge-info">
                   {p.targetTeam === 'all' ? (lang === 'ar' ? 'كل المجموعات' : 'All Groups') : getTeamName(p.targetTeam, lang)}
                 </span>
