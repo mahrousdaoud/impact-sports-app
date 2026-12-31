@@ -273,6 +273,20 @@ export function AuthProvider({ children }) {
       )
     );
 
+    // 5. Live communityPosts (includes member-published Daily Verses with type === 'daily_verse')
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'communityPosts'),
+        (snap) => {
+          const posts = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          store.update((s) => ({ ...s, communityPosts: posts }));
+        },
+        () => {}
+      )
+    );
+
     return () => unsubs.forEach((u) => u && u());
   }, [
     firebaseProfile?.id,

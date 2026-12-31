@@ -29,7 +29,7 @@ export function CommunityGroup() {
   );
 
   const posts = (db.communityPosts || []).filter(
-    (p) => teamFilter === 'all' || p.targetTeam === 'all' || p.targetTeam === teamFilter
+    (p) => p.type !== 'daily_verse' && (teamFilter === 'all' || p.targetTeam === 'all' || p.targetTeam === teamFilter)
   );
 
   const handleFile = async (e) => {
